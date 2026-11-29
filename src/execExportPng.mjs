@@ -45,7 +45,8 @@ let getErrOfBatchLog = (fpBatchLog, stBefore) => {
 }
 
 
-//isFileSafe, fsIsFile先stat再lstat, 兩者之間檔案被其他行程移走時lstat會拋ENOENT, 此時視為非檔案
+//isFileSafe, 判斷fp是否為檔案(fsIsFile, 連結與資料夾皆否); 其狀態查詢拋錯時(例如lstat回報不存在以外之錯誤, 或檔案於前後兩次查詢之間被其他行程移走)視為非檔案, 不外洩原始錯誤
+//  fsIsFile判斷所用之狀態查詢(stat或lstat)與次數隨wsemi版本而異, 此處不依賴; 視為非檔案時不刪舊檔, 由步驟3之改名(目的已存在即失敗)把關
 let isFileSafe = (fp) => {
     try {
         return fsIsFile(fp)

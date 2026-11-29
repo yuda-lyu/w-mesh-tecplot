@@ -1,6 +1,6 @@
 {
   "name": "w-mesh-tecplot",
-  "version": "1.0.77",
+  "version": "1.0.78",
   "main": "dist/w-mesh-tecplot.umd.js",
   "dependencies": {
     "wsemi": "^1.9.86"

@@ -63,6 +63,42 @@ let injectFs = (name, isTarget, opt = {}) => {
     return restore
 }
 
+//模擬「他行程」之競爭: 於Node fs層之指定呼叫之前或之後執行一次真實之檔案操作, 不使任何呼叫失敗, 其後之結果全由真實檔案系統決定
+//  與injectFs不同, 此處只改變檔案系統之狀態而不改變任何呼叫之結果, 故不依賴wsemi內部以statSync或lstatSync查詢、判斷與改名之先後等實作細節
+//  names為觸發之fs方法名陣列(同一狀態查詢可能以statSync或lstatSync執行, 兩者皆列), isTarget為觸發呼叫之判定(只取第一次符合者), action為他行程之操作(只執行一次)
+//  opt.when為'before'時先執行action再真實呼叫, 否則(預設'after')先真實呼叫再執行action
+//  回傳還原函數, 其屬性state.fired為觸發次數(供斷言競爭確實發生)
+let raceFs = (names, isTarget, action, opt = {}) => {
+    let origs = {}
+    let state = { fired: 0 }
+    for (let name of names) {
+        origs[name] = fs[name]
+        fs[name] = function(...args) {
+            if (state.fired === 0 && isTarget(...args)) {
+                state.fired++
+                if (opt.when === 'before') {
+                    action()
+                    return origs[name].apply(this, args)
+                }
+                let r = origs[name].apply(this, args)
+                action()
+                return r
+            }
+            return origs[name].apply(this, args)
+        }
+    }
+    let restore = () => {
+        for (let name of names) {
+            fs[name] = origs[name]
+        }
+    }
+    restore.state = state
+    return restore
+}
+
+//載入時之真實unlinkSync, 供他行程之操作使用(raceFs可能已改寫fs.unlinkSync)
+let realUnlinkSync = fs.unlinkSync
+
 //設定環境變數並回傳還原函數
 let setEnv = (kvs) => {
     let old = {}
@@ -396,22 +432,114 @@ describe('execExportPng', function() {
             }
         })
 
-        it('步驟2判斷fpOut是否為檔案時遭他行程競爭(lstat拋ENOENT)仍以搬移前綴throw, 舊檔不動、暫存複本清除', async function() {
+        //步驟2判斷fpOut是否為檔案時之競爭: 他行程於判斷前後移走或換掉fpOut, 或判斷所用之狀態查詢本身失敗; 不論wsemi以何種狀態查詢(stat或lstat)、查詢幾次實作判斷, 皆不得外洩原始錯誤(須帶搬移前綴)或殘留暫存複本
+        //  以真實檔案操作(raceFs)製造競爭, 不以替身使狀態查詢謊報結果: 謊報之ENOENT會連步驟3改名前之目的是否存在之檢查一併騙過, 而該檢查與判斷是否為檔案各用何種狀態查詢隨wsemi版本而異
+
+        it('步驟2判斷fpOut是否為檔案之狀態查詢後, fpOut被他行程移走(真實移除): 不外洩原始錯誤, 新圖取代, 暫存複本不殘留', async function() {
             let restore = setEnv({ FAKE_TEC_MODE: 'png' })
             let restoreFs = null
             try {
                 let fpOut = path.join(fdRun, 'a.png')
                 await execExportPng(fpLay, fpOut, { fpExe, widthPic: 200 })
-                restoreFs = injectFs('lstatSync', (p) => p === fpOut, { code: 'ENOENT' }) //fsIsFile於stat成功後lstat時檔案被移走
+                restoreFs = raceFs(['statSync', 'lstatSync'], (p) => String(p) === fpOut, () => realUnlinkSync(fpOut)) //fpOut之第一次狀態查詢(判斷是否為檔案)回報為檔案後, 他行程將其移走
+                let r = await execExportPng(fpLay, fpOut, { fpExe, widthPic: 300 })
+                assert.strict.equal(restoreFs.state.fired, 1) //競爭確實發生
+                restoreFs()
+                restoreFs = null
+                assert.strict.equal(r, undefined) //spec S1: fpOut已不存在時行為不變, 產出至fpOut
+                assert.strict.equal(pngWidth(fpOut), 300) //新圖就位(舊檔已被他行程移走)
+                assert.strict.deepEqual(listTemp(fdRun), []) //spec S4: 暫存複本清除
+            }
+            finally {
+                if (restoreFs) {
+                    restoreFs()
+                }
+                restore()
+            }
+        })
+
+        it('步驟2判斷fpOut為檔案後、刪除前舊檔被他行程移走(真實移除): 不外洩原始錯誤, 結果為搬移前綴throw或新圖就位, 暫存複本不殘留', async function() {
+            let restore = setEnv({ FAKE_TEC_MODE: 'png' })
+            let restoreFs = null
+            try {
+                let fpOut = path.join(fdRun, 'a.png')
+                await execExportPng(fpLay, fpOut, { fpExe, widthPic: 200 })
+                restoreFs = raceFs(['unlinkSync'], (p) => String(p) === fpOut, () => realUnlinkSync(fpOut), { when: 'before' }) //刪除舊檔之系統呼叫前, 他行程已將其移走
+                let err = await execExportPng(fpLay, fpOut, { fpExe, widthPic: 300 }).then(() => null, (e) => e)
+                assert.strict.equal(restoreFs.state.fired, 1) //競爭確實發生
+                restoreFs()
+                restoreFs = null
+                if (err === null) {
+                    assert.strict.equal(pngWidth(fpOut), 300) //新圖就位
+                }
+                else {
+                    isErrWithPrefix('can not move exported png to fpOut[')(err) //spec S2: 無法移至fpOut時throw, 不外洩原始之ENOENT
+                    assert.strict.equal(fs.existsSync(fpOut), false) //舊檔已被他行程移走, 本函數未另寫fpOut
+                }
+                assert.strict.deepEqual(listTemp(fdRun), []) //兩種結果皆不殘留暫存複本
+            }
+            finally {
+                if (restoreFs) {
+                    restoreFs()
+                }
+                restore()
+            }
+        })
+
+        it('步驟1複製後、步驟2判斷前fpOut被他行程換成資料夾(真實操作): 以搬移前綴throw, 該資料夾不動、暫存複本清除', async function() {
+            let restore = setEnv({ FAKE_TEC_MODE: 'png' })
+            let restoreFs = null
+            try {
+                let fpOut = path.join(fdRun, 'a.png')
+                await execExportPng(fpLay, fpOut, { fpExe, widthPic: 200 })
+                restoreFs = raceFs(['copyFileSync'], (src, tar) => isCopyName(tar), () => {
+                    realUnlinkSync(fpOut) //他行程於暫存複本寫好後, 將舊檔換成同名資料夾
+                    fs.mkdirSync(fpOut)
+                })
+                let msg = ''
                 await assert.rejects(
                     execExportPng(fpLay, fpOut, { fpExe, widthPic: 300 }),
-                    isErrWithPrefix('can not move exported png to fpOut[') //修前(本輪起點版本): lstat之ENOENT直接外拋, 無前綴且暫存複本殘留
+                    (err) => {
+                        isErrWithPrefix('can not move exported png to fpOut[')(err) //spec S2
+                        msg = err.message
+                        return true
+                    }
                 )
+                assert.strict.equal(restoreFs.state.fired, 1) //競爭確實發生
+                restoreFs()
+                restoreFs = null
+                assert.strict.equal(msg.indexOf('is kept at') < 0, true) //本函數未刪任何檔, 不須保留暫存複本
+                assert.strict.equal(fs.statSync(fpOut).isDirectory(), true) //他行程換上之資料夾不動
+                assert.strict.deepEqual(fs.readdirSync(fpOut), [])
+                assert.strict.deepEqual(listTemp(fdRun), []) //spec S2: 暫存複本清除
+            }
+            finally {
+                if (restoreFs) {
+                    restoreFs()
+                }
+                restore()
+            }
+        })
+
+        it('步驟2判斷fpOut是否為檔案時狀態查詢拋ENOENT以外之錯誤(lstat回EPERM而stat可取得): 不外洩原始錯誤, 結果為舊檔不動並以搬移前綴throw或新圖就位, 暫存複本不殘留', async function() {
+            let restore = setEnv({ FAKE_TEC_MODE: 'png' })
+            let restoreFs = null
+            try {
+                let fpOut = path.join(fdRun, 'a.png')
+                await execExportPng(fpLay, fpOut, { fpExe, widthPic: 200 })
+                restoreFs = injectFs('lstatSync', (p) => String(p) === fpOut, { code: 'EPERM' }) //作業系統層之狀態查詢失敗(非不存在), 舊檔實際仍在
+                let err = await execExportPng(fpLay, fpOut, { fpExe, widthPic: 300 }).then(() => null, (e) => e)
                 assert.strict.equal(restoreFs.hits.length >= 1, true) //注入確實命中
                 restoreFs()
                 restoreFs = null
-                assert.strict.equal(pngWidth(fpOut), 200) //舊檔不動(視為非檔案而未刪, 步驟3因目的已存在而失敗並清除複本)
-                assert.strict.deepEqual(listTemp(fdRun), [])
+                if (err === null) {
+                    assert.strict.equal(pngWidth(fpOut), 300) //新圖就位
+                }
+                else {
+                    isErrWithPrefix('can not move exported png to fpOut[')(err) //spec S2: 不外洩原始之EPERM; 修前(isFileSafe未攔錯)狀態查詢之錯誤直接外拋, 無前綴且暫存複本殘留
+                    assert.strict.equal(pngWidth(fpOut), 200) //舊檔不動
+                }
+                assert.strict.deepEqual(listTemp(fdRun), []) //兩種結果皆不殘留暫存複本
             }
             finally {
                 if (restoreFs) {
