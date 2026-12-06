@@ -23,6 +23,7 @@ npm i w-mesh-tecplot
 ```alias
 尚待開發
 ```
+`readTecplot` is not implemented yet: it always rejects with `Error('readTecplot is not implemented')`.
 
 #### Example for write:
 > **Link:** [[dev source code](https://github.com/yuda-lyu/w-mesh-tecplot/blob/master/g-write.mjs)]
@@ -37,10 +38,14 @@ let name = 'cv2tecplot'
 console.log('reading...')
 let j = fs.readFileSync(fpIn, 'utf8')
 let m = JSON.parse(j)
+m = {
+    ...m,
+    name,
+}
 // console.log('m', m)
 
 console.log('writing...')
-wmt.writeTecplot(name, m.nodes, m.eles, fpOut)
+wmt.writeTecplot(m, fpOut)
     .then((r) => {
         console.log('finish.')
     })
@@ -66,3 +71,18 @@ await execExportPng('./ttt.lay', './out.png', { widthPic: 1000 })
 - Requirements of Tecplot 360 2013R1 (observed on the machine where this was reported, not checked by this package):
   - The x64 `tec360.exe` needs the Visual C++ 2005 SP1 MFC runtime (manifest `Microsoft.VC80.MFC` 8.0.50727.4053). When it is missing the process cannot start and the promise rejects with a string starting with `spawn[UNKNOWN]:`.
   - The environment variable `TEC_360_2013R1` must be set to the Tecplot installation folder. When it is unset, or points to a folder without the font files, no png is produced and `batch.log` contains `Err: Cannot find font input file`.
+
+## Breaking changes
+Valid input made of numbers is written byte for byte as before (the full sample mesh of 4021962 nodes and 667786 elements is checked against the Tecplot file written from it); numeric strings are now written as the numbers they denote (for example `' 12 '` as `12`). Invalid input that used to be written silently, to corrupt the file, or to fail half way is now rejected before any file is created.
+
+* `writeTecplot` validates everything before opening any file, in this order: the shape of `mnes`, then the output path `fpOut`, then every mesh of an array (so when both the path and a mesh are invalid, the message of the path is given). An invalid input rejects with an `Error` whose message holds only the parameter name, the index and the kind (never the value), for example `invalid mnes[0].nodes[3].x: must be a valid number` (the existing messages `mnes is not an effective object or array`, `invalid name`, `nodes is not an effective array` and `eles is not an effective array` are unchanged):
+  * `x`, `y`, `z` of every node must be a valid number (a number, or a decimal numeric string, which is written as the number it denotes). `null`, `NaN`, `Infinity`, non-numeric strings, booleans, objects and a missing key are rejected. Before, `null` made the field disappear from the line, so every following column of that line moved one place to the left, and a missing key was written as `0`.
+  * `mat` and `type` of a node are written as `0` when missing; when given they must be valid numbers (`null`, `NaN`, `Infinity`, non-numeric strings are rejected; fractions are still accepted because they are Tecplot variables).
+  * `nodes` of every element must be a plain array (a typed array such as `Int32Array` is rejected; before, it was written by chance through `join`) of exactly 8 node numbers (`ET=brick`), each an integer from 1 to the number of nodes of the same mesh. Before, a missing `nodes` was written as an empty line and a non-array or `null` element threw half way through the file.
+  * `name` must not contain a double quote, a backslash or a control character (a line break included). Before, a double quote ended the zone title early so that the rest of the name was read as zone parameters, and a line break split the `ZONE` line. Such a name is rejected instead of escaped, because the escape rules of Tecplot text cannot be verified without Tecplot: this also rejects the names that were written as they were with a backslash. The error is `invalid mnes[i].name: must be a single-line string without double quotes, backslashes or control characters`.
+  * `fpOut` must be a non-empty, non-blank string without a NUL character, that is not an existing folder and does not end with a path separator.
+* The file is replaced as a whole: it is written to a temporary file in the same folder (`<file>.<id>.tmp`), which replaces the target only after it has been written completely and closed. On any failure the temporary file is removed and the previous target is left as it was, so the existing output file is no longer truncated before the data is checked, no half-written file remains, and the write stream always ends. A target that is a link (symbolic link, junction) cannot be replaced and is rejected (before, the write went through the link).
+* `readTecplot` (not implemented) now rejects with `Error('readTecplot is not implemented')`; before, it printed a message to the console and resolved `null`.
+* The `Promise` of `writeTecplot` still resolves `undefined`; I/O failures still reject with the error text of the file-system helpers.
+* `src/convertColumn.mjs` (not exported by the main entry): `eles` must be an array of objects whose `x`, `y`, `z`, `dx`, `dy`, `dz` are valid numbers (a missing key is no longer taken as `0`, `null` is no longer taken as `0`) and whose `mat`, `type` are valid numbers when given (missing is `0`); an invalid input throws `Error('invalid eles[i].x: must be a valid number')`. Numeric strings are converted before use: before, `x: '10'` with `dx: 1` gave the corner `xmax` as the string `'100.5'`; it now gives the number `10.5`. Valid numeric input gives the same result as before.
+* `src/convertLay.mjs` (not exported by the main entry), type `'slice'`: the output now keeps the indentation, the blank lines and the CRLF line ends of the template, as the types `'mesh'` and `'hole'` always did; before, the lines were trimmed and the blank lines dropped, so only the sliced values were right and the rest of the file lost its layout. Whether Tecplot accepted the old layout-less file could not be checked here (Tecplot is not available); the new output keeps the layout of the template.

@@ -2,6 +2,90 @@
 
 本檔為套件設計與開發階段之規則帳本,為要求程式碼須長成什麼樣,或由規格產出之測試(項目/說明/流程)有哪些,包含軸、單一擁有者、已知限制、破壞性變更紀錄,以及對應是哪些測試檔案或指令等,由agent自行編列、擴充與維護.
 
+## writeTecplot、readTecplot、convertColumn、convertLay 之輸入檢測與寫出安全(第 916 項,2026-12-06)
+
+需求出處:主控每日 wsemi 下游盤查(12-05 批)之缺陷 M4 與附帶發現:`convertColumn` 數字字串相接、`writeTecplot` 先開檔才驗資料(throw 時既有輸出檔已截斷、串流不結束)、節點 `null` 使欄位錯位、`name` 含引號破壞 ZONE 列、`readTecplot` 空殼 resolve `null`、slice 範本經 `sep` 失去縮排與空行。同族 w-mesh-vtk 1.0.76 之作法(無效值於開檔前帶索引 reject、暫存檔再改名)為參照。依 dspec〈輸入參數之檢測機制〉K2、K4、K8、K9、V17、V19、V20。
+
+### R-WT-01 檢測先於任何副作用:全部通過才開檔
+
+- 規則:`writeTecplot` 依序檢測 `mnes`(既有訊息)、`fpOut`、各 mne(`chkMne`:name→nodes→eles→節點內容→元素內容),**全部**通過後才建立暫存檔;任一無效即 `throw Error`(async 函數即 reject),不建立任何寫入串流、不動既有輸出檔、資料夾內不多出任何檔。訊息只帶參數名、索引與種類,不回顯輸入值(K9);三則既有訊息 `mnes is not an effective object or array`、`nodes is not an effective array`、`eles is not an effective array` 與 `invalid name` 維持原文(此四則不帶索引、不符 V19 `invalid <name>: must be <kind>` 格式,係為保持既有訊息而不改;是否改為 V19 形式待主控裁示,見 state.md〈四〉)。多筆時第 i 個 mne 無效,前面各 mne 不得已寫出;兩者(fpOut 與 mne)皆無效時回 fpOut 之訊息。每個 mne 之 `name`、`nodes`、`eles` 只讀取一次(K4:`chkMne` 回傳檢測過之值,寫出階段重用同一份,不再讀)。
+- 盤點:`rg -n "chkMne|chkPath|bdw.create|new Error" src/WMeshTecplot.mjs`;判準:`bdw.create(` 只出現 1 處且位於所有 `chkMne`、`chkPath` 呼叫之後。
+- 站點全集:`bdw.create` 1 處(已套 1/1,位於檢測之後);`throw new Error` 於 `chkMne` 內 8 處(name 2、nodes 1、eles 1、x/y/z 1、mat/type 1、ele.nodes 陣列 1、ele.nodes 編號 1,各 1 站)與 `writeTecplot` 內 3 處(mnes、fpOut 訊息、fpOut 資料夾),皆於開檔前。
+- 狀態:已套。
+- 測試:`test/write.test.mjs`〈invalid …〉各群之 `wantReject`(斷言 reject 為 Error 且訊息全文、`fs.createWriteStream` 呼叫 0 次、既有檔內容不變、資料夾無他檔);〈fpOut〉之檢測順序案(fpOut 與 mne 皆無效回 fpOut 訊息);〈writing is all-or-nothing〉之「只讀一次」案(以 getter 計 name、nodes、eles 各被讀 1 次且輸出等於預期)。
+
+### R-WT-02 node 之 x、y、z 必為有效數字;mat、type 缺漏為 0、有給須為有效數字(K4、K8)
+
+- 規則:`isenum`(`wsemi`)判定;缺漏(`undefined`,含明確給 `undefined`)、`null`、`NaN`、`±Infinity`、非數字字串(`'abc'`、`''`、`'-'`、`'NP'`、`'0x10'`、`'1e400'`、`'Infinity'`、`'true'`)、布林、物件、陣列、BigInt、包裝物件一律無效;**不以 0 取代**(K8)。有效之數字字串以 `Number()` 轉為數字再寫出(K4,`' 12 '` 寫 `12`)。`mat`、`type` 缺漏(`undefined`)寫 `0`,有給(含 `null`)須為有效數字,**不限整數**(Tecplot 變數為浮點,既有輸出可含小數,與 w-mesh-vtk 之「整數」不同)。node 非物件(`null`、數字、字串、陣列)以 x 無效報告。訊息 `invalid mnes[i].nodes[j].<k>: must be a valid number`。
+- 殘餘:節點之 5 個欄位於檢測與寫出各讀一次(不快照 400 萬節點),只有存取器(getter)可使兩次不同;各 mne 之 `name`、`nodes`、`eles` 已只讀一次(R-WT-01)。
+- 盤點:`rg -n "isenum|Number\(get" src/WMeshTecplot.mjs`
+- 站點全集:檢測 2 處(x/y/z 迴圈、mat/type 迴圈)、寫出轉換 5 處(`Number(get(node, …))`)——已套 5/5;寫出與檢測之欄位集合相同(x、y、z、mat、type)。
+- 狀態:已套。
+- 測試:`test/write.test.mjs`〈invalid node values〉:x、y、z 各 21 種無效值(`BAD_NUMS`)＋缺漏＋明確 `undefined`,mat、type 各 21 種,非物件 node 5 種,多筆索引;數字字串轉換一案(含 `' 12 '`、`'1e3'`、`'010'`、`'+7'`、`'.5'`、`'5.'`)。
+
+### R-WT-03 ele 之 nodes 必為 8 個 1~節點數之整數編號(`ET=brick`)
+
+- 規則:`get(ele, 'nodes')` 須為一般陣列(`isarr`,只收 `[object Array]`;型別化陣列如 `Int32Array` 拒收——舊版以 `join` 偶然可寫出,README〈Breaking changes〉已載)且恰 8 個(`NODES_PER_ELE`),每個以 `iseint(v, { min: 1, max: nd })` 判定(`nd` 為**同一 mne** 之節點數;整數字串亦可,寫出轉為數字)。ele 非物件或缺 `nodes` 以陣列無效報告。訊息 `invalid mnes[i].eles[j].nodes: must be an array of 8 node numbers`、`invalid mnes[i].eles[j].nodes[k]: must be a node number (an integer from 1 to the number of nodes)`。同一 ele 內重複編號(退化六面體)不拒收(屬網格品質)。
+- 盤點:`rg -n "NODES_PER_ELE|iseint|map\(get\(ele" src/WMeshTecplot.mjs`
+- 站點全集:檢測 2 處(陣列、編號)、寫出轉換 1 處——已套 3/3。
+- 狀態:已套。
+- 測試:`test/write.test.mjs`〈invalid element nodes〉5 案(缺漏／非陣列／個數不符、ele 非物件、8 個位置逐一 × 12 種無效值、邊界 1 與節點數、節點數取同一 mne 者)。
+
+### R-WT-04 name 不得含會破壞 ZONE 列之字元:拒收,不跳脫
+
+- 規則:`name` 須為有效字串(`isestr`,否則 `invalid name`),且不得含雙引號 `"`、反斜線 `\`、控制字元(`\x00-\x1f`、`\x7f`,含 CR、LF、Tab),否則 `invalid mnes[i].name: must be a single-line string without double quotes, backslashes or control characters`。空白、逗號、單引號、非 ASCII 照常寫出。
+- 依據(拒收而非跳脫):`ZONE T="<name>"` 以雙引號括住標題,`"` 會提早結束標題而使其後文字成為 ZONE 參數(標題注入),換行會拆行;Tecplot 文字以反斜線為跳脫字元(`\"`、`\\`)之規則來自記憶,**本機無 Tecplot 且不連網,無法驗證**,錯誤之跳脫會寫出與使用者所給不同之標題,故拒收為唯一不依賴未驗證知識之作法。反斜線一併拒收(結尾之反斜線會跳脫收尾引號),代價為「本就含反斜線之名稱」由照寫改為拒收(README〈Breaking changes〉已寫;是否放寬為只拒結尾反斜線待主控裁示,見 state.md〈四〉)。
+- 盤點:`rg -n "RE_BAD_NAME" src/WMeshTecplot.mjs`;站點:定義 1、使用 1。
+- 狀態:已套。
+- 測試:`test/write.test.mjs`〈name〉13 種(含標題注入、CR、LF、CRLF、Tab、NUL、0x1f、DEL、結尾反斜線)＋多筆索引;合法名稱(空白、逗號、單引號、中文、斜線)原樣寫出一案。
+
+### R-WT-05 fpOut
+
+- 規則:`chkPath(fpOut, 'fpOut', { nonBlank: true })`(非字串、空字串、純空白、含 NUL 皆無效,訊息為 wsemi 之 V19 原文);再拒收以 `/` 或 `\` 結尾者與既存資料夾(`invalid fpOut: must be a file path`)。受保護路徑全集(磁碟根、UNC 分享根、裝置路徑)屬 wsemi 內部判定,由 `fsBuildWriteStreamText` 與 `fsRenameFileSafe` 拒收(以 reject 字串回報),本套件不自寫。
+- 盤點:`rg -n "chkPath|fsIsFolder" src/WMeshTecplot.mjs`;站點 2。狀態:已套。
+- 測試:`test/write.test.mjs`〈fpOut〉3 案(7 種無效值、5 種資料夾與尾分隔形、檢測順序)。
+
+### R-WT-06 整檔取代:暫存檔 → 關閉 → 改名;失敗不截斷既有檔、不留半檔、串流必結束
+
+- 規則:寫入 `<fpOut 解析後>.<genID()>.tmp`(同資料夾,同磁碟),`bdw.end()` 之 Promise 與 `pm` 皆等完成(串流已 close)後才 `fsRenameFileSafe(tmp, 目標, { overwrite: true })`;寫入或改名失敗即 `fsDeleteFileSafe(tmp)` 後重拋(寫入失敗拋 wsemi 說明字串,改名失敗拋其 `error`),目標維持原狀。寫入階段(表頭與各 ZONE 之 `bdw.write`)以 try/catch 包住:同步例外(如串流已銷毀、存取子拋錯)亦先 `bdw.end()`、等 `pm` 與 `pmEnd`、刪暫存檔,再重拋;同步例外與 `pm` 之 reject 並存時優先拋同步例外。暫存與取代用**同一解析後路徑**(`..`)。目標為連結(符號連結、junction)時 `fsRenameFileSafe` 拒收,故 reject(舊版穿過連結寫入)。多個 mne 寫入同一檔之各個 ZONE,故只有一個暫存檔。成功值為 `undefined`(同舊版)。
+- 殘餘:暫存檔刪除失敗(占用)時殘留不另報;同一目標之並行寫入未處理(後完成者取代先完成者,與舊版「互相截斷」相比無半檔);串流寫入未做背壓(`fsBuildWriteStreamText` 之既有行為;全樣本寫出時行程 RSS 約 1.5 GB,但該量含已解析之網格〔堆積約 1 GB〕,未單獨量測寫出本身之增量,故不能據此斷言背壓之成本)。
+- 盤點:`rg -n "fpTmp|fsRenameFileSafe|fsDeleteFileSafe|await pm" src/WMeshTecplot.mjs`
+- 站點全集:暫存路徑 1、串流建立 1、等待 `pm`/`pmEnd` 2、失敗刪除 2、改名 1——已套。
+- 狀態:已套。
+- 測試:`test/write.test.mjs`〈writing is all-or-nothing〉10 案(第 2 個 zone 無效不截斷、無串流殘留〔斷言 `createWriteStream` 0 次〕、寫入階段同步拋錯〔串流已結束、暫存檔已刪、舊檔不變〕、只讀一次、成功只留目標、獨占鎖目標〔僅 Windows;探測只改名一次,未被擋則改回並略過〕、close 先於 rename、junction、串流中途注入失敗〔斷言 reject 原因〕、失敗〔驗證失敗與 I/O 失敗各一〕後可再寫同目標且位元組等於預期)。
+
+### R-WT-07 readTecplot 空殼:明確 reject
+
+- 規則:`readTecplot` 一律 `reject Error('readTecplot is not implemented')`,不讀檔、不 `console.log`、不建立輸出檔、不以 `resolve(null)` 假裝成功(與 `readVtk` 一致)。公開函數仍匯出(簽章不變)。
+- 盤點:`rg -n "not implemented|console.log" src/WMeshTecplot.mjs`;狀態:已套。
+- 測試:`test/read.test.mjs` 3 案(各種引數皆 reject 同訊息、不輸出 console 且不建檔、匯出鍵不變)。
+
+### R-WT-08 合法輸入之輸出逐位不變
+
+- 規則:有效數字之輸入(含負數、小數、指數、`-0`、字面數字字串 `'10'`)寫出之位元組與舊版相同;`mat`、`type` 缺漏寫 `0`;node、ele 之多餘鍵忽略;多筆為同檔之多個 ZONE。**唯一有意之差異**:非規範形式之數字字串改以其數值寫出(`' 12 '`→`12`、`'1e3'`→`1000`)。
+- 證據:全樣本(`_mesh/mesh.json` 4021962 節點、667786 元素,411 MB)經 `writeTecplot` 之輸出與 `_mesh/cv2tecplot.dat`(140240246 位元組)逐位相同(舊版與新版各驗一次);小樣本 22 案(真實樣本最小子集,預期行取自該 `.dat` 之對應行)新舊版皆綠;L3 對拍 400 筆隨機合法輸入整個輸出樹雜湊相同。
+- 測試:`test/api-fullSample.test.mjs`(無 `_mesh` 時略過)、`test/write.test.mjs`〈valid input〉。
+
+### R-COL-01 convertColumn 之輸入檢測(K4、K8)
+
+- 規則:`eles` 須為陣列(`Array.isArray`;空陣列回空 nodes 與空 eles);各元素須為物件;`x、y、z、dx、dy、dz` 以 `isenum` 判定並 `Number()` 轉換後才運算(舊版 `xc + dx / 2` 對字串為相接,`x:'10'` 得 `'100.5'`),缺漏、`null` 皆無效(舊版以 0 取代);`mat、type` 缺漏為 0、有給須為有效數字。同步函數,無效 `throw Error`(`invalid eles: must be an array`、`invalid eles[i]: must be an object`、`invalid eles[i].<k>: must be a valid number`)。
+- 盤點:`rg -n "getNum\(|isenum" src/convertColumn.mjs`;站點:`getNum` 8 處(6 必給、2 預設 0),已套 8/8。狀態:已套。
+- 測試:`test/unit-convertColumn.test.mjs`(合法 4 案、數字字串 2 案、無效 11 案)。
+
+### R-LAY-01 convertLay slice 型保留範本之縮排、空行與換行
+
+- 規則:slice 型逐行處理範本用 `split(c, '\n')`(wsemi),**不用 `sep`**(`sep` 會 trim 各行並剔除空行,輸出失去縮排、空行且 CRLF 變 LF,與 `:64` 註解「保留範本縮排與換行」相反);以 `/=[^\r\n]*/` 只換等號後之值,`join('\n')` 原樣接回。mesh、hole 型不經此段,本就逐位保留。`parseSliceData`、`parseViewData` 解析**來源 lay** 仍用 `sep`(逐行 trim 供鍵值比對,不寫出)。
+- 盤點:`rg -n "sep\(|split\(" src/convertLay.mjs src/parseSliceData.mjs src/parseViewData.mjs`;`convertLay.mjs` 內 `sep` 0 處、`split` 1 處。
+- 未驗證:Tecplot 是否接受舊版失去縮排之 slice lay(盤查 U3,本機無 Tecplot);新版輸出之版面與範本一致。
+- 已知落差(未改,不在本輪範圍):`type` 無效時之訊息 `invalid type[<值>]` 回顯輸入值(K9),為既有訊息;測試只斷言以 `invalid type` 起首,不釘住回顯格式,日後改為 `invalid type: must be one of …` 時測試不必改。另 MT5(`replaceAll`/`replace` 以字串作替換,值內含 `$&`、`$'` 時被展開)未處理,見下〈盤查報告〉節。
+- 狀態:已套。
+- 測試:`test/unit-convertLay.test.mjs`(輸出等於來源 lay〔範本填入 19 鍵與 fn、改切片數值〕逐位相同、改動行保留縮排與 CRLF、來源無切片區段時範本預設原樣並提醒、mesh/hole 逐位、未知 type)。
+
+### 盤查報告 w-mesh-tecplot 站(MT1~MT11)之處置
+
+- MT6 = M4① → R-COL-01;M4② → R-WT-01、R-WT-06;M4③ → R-LAY-01;§2 三點 → R-WT-02、R-WT-04、R-WT-07。
+- **本輪未處理(不在任務書範圍)**:MT1(`parseViewData` 之 `isnum`→`isenum`)、MT2~MT4(`execExportPng` 之 `widthPic`、`head`、`fpExe`、`fpLay` 入口)、MT5(`convertLay` 之 `replaceAll` 解讀值內 `$`、`undefined` 寫成字面)、MT7(低,`execExportPng` 之 `split`＋`trim`)。MT8~MT11 盤查已判保留(D 類,R-EXPNG-01)。
+
 ## execExportPng(Gitea #148)
 
 需求出處:使用端於重產展示圖時發現(Gitea #148)。覆寫為使用者裁定(重產至同名 png 為常見用法),不採「已存在即拋錯」。wsemi 之 `fsRenameFile` 於目的檔已存在時回 error 而不改名,屬 wsemi 設計,不改、不繞。

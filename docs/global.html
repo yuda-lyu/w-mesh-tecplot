@@ -140,7 +140,7 @@
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="WMeshTecplot.mjs.html">WMeshTecplot.mjs</a>, <a href="WMeshTecplot.mjs.html#line220">line 220</a>
+        <a href="WMeshTecplot.mjs.html">WMeshTecplot.mjs</a>, <a href="WMeshTecplot.mjs.html#line343">line 343</a>
     </li></ul></dd>
     
 
@@ -217,13 +217,17 @@
     
     <dt class="tag-description">Description:</dt>
     <dd class="tag-description"><ul class="dummy"><li><p>將柱狀(box)元素陣列轉換為Tecplot brick所需之節點與元素資料</p>
-<p>各輸入元素以中心點(x、y、z)與長寬高(dx、dy、dz)展開為8個角節點，節點與元素皆帶有材料mat與類型type。</p></li></ul></dd>
+<p>各輸入元素以中心點(x、y、z)與長寬高(dx、dy、dz)展開為8個角節點，節點與元素皆帶有材料mat與類型type。</p>
+<p>輸入檢測(同步，無效即throw Error，不回傳部分結果，訊息只帶參數名與索引、不回顯輸入值)：
+(1)eles須為陣列(可為空陣列，回傳空nodes與空eles)，訊息'invalid eles: must be an array'；各元素須為物件，訊息'invalid eles[i]: must be an object'
+(2)各元素之x、y、z、dx、dy、dz須為有效數字(數字或十進位數字字串，去頭尾空白後轉為數字再運算；缺漏、null、NaN、Infinity、非數字字串、布林、物件等無效，缺漏不以0取代)，訊息'invalid eles[i].x: must be a valid number'
+(3)各元素之mat、type缺漏(undefined)時為0，有給則須為有效數字(數字字串轉為數字)，訊息'invalid eles[i].mat: must be a valid number'</p></li></ul></dd>
     
 
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="convertColumn.mjs.html">convertColumn.mjs</a>, <a href="convertColumn.mjs.html#line18">line 18</a>
+        <a href="convertColumn.mjs.html">convertColumn.mjs</a>, <a href="convertColumn.mjs.html#line24">line 24</a>
     </li></ul></dd>
     
 
@@ -317,7 +321,7 @@
 
             
 
-            <td class="description last"><p>輸入元素物件陣列，各元素含x、y、z、dx、dy、dz、mat、type</p></td>
+            <td class="description last"><p>輸入元素物件陣列，各元素含x、y、z、dx、dy、dz(有效數字)與mat、type(有效數字，缺漏為0)</p></td>
         </tr>
 
     
@@ -343,7 +347,7 @@
 
         
 <div class="param-desc">
-    <p>回傳物件，含nodes(節點物件陣列，各含x、y、z、mat、type)與eles(元素物件陣列，各含nodes節點索引陣列、mat、type)</p>
+    <p>回傳物件，含nodes(節點物件陣列，各含x、y、z、mat、type，皆為數字)與eles(元素物件陣列，各含nodes節點索引陣列、mat、type)</p>
 </div>
 
 
@@ -381,7 +385,7 @@
     
     <dt class="tag-description">Description:</dt>
     <dd class="tag-description"><ul class="dummy"><li><p>由來源Tecplot的lay套用內建範本，另存為展示用lay</p>
-<p>視角設定(三軸範圍、旋轉原點、視角位置、角度、視距)由來源lay經parseViewData內部解析後，替換範本內對應佔位符；當type為'slice'時，另由parseSliceData就地移植切片起訖點座標與中間切片數，來源lay缺少者沿用範本預設。</p></li></ul></dd>
+<p>視角設定(三軸範圍、旋轉原點、視角位置、角度、視距)由來源lay經parseViewData內部解析後，替換範本內對應佔位符；當type為'slice'時，另由parseSliceData就地移植切片起訖點座標與中間切片數，來源lay缺少者沿用範本預設。三種類型之輸出皆保留範本之縮排、空行與換行(CRLF)，只替換佔位符與切片數值。</p></li></ul></dd>
     
 
     
@@ -1478,7 +1482,7 @@
 
     
 
-    <h4 class="name" id="readTecplot"><span class="type-signature type-signature-async">(async) </span>readTecplot<span class="signature">(fp)</span><span class="type-signature"> &rarr; {Promise}</span></h4>
+    <h4 class="name" id="readTecplot"><span class="type-signature type-signature-async">(async) </span>readTecplot<span class="signature">(fpDat, name<span class="signature-attributes">opt</span>, fpOut<span class="signature-attributes">opt</span>)</span><span class="type-signature"> &rarr; {Promise}</span></h4>
 
     
 
@@ -1488,13 +1492,14 @@
 <dl class="details">
     
     <dt class="tag-description">Description:</dt>
-    <dd class="tag-description"><ul class="dummy"><li><p>讀取Tecplot的ASCII檔</p></li></ul></dd>
+    <dd class="tag-description"><ul class="dummy"><li><p>讀取Tecplot的ASCII檔(尚待開發)</p>
+<p>本函數尚未實作，不讀檔、不輸出至console，一律reject Error('readTecplot is not implemented')，不以resolve(null)假裝讀取成功</p></li></ul></dd>
     
 
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="WMeshTecplot.mjs.html">WMeshTecplot.mjs</a>, <a href="WMeshTecplot.mjs.html#line30">line 30</a>
+        <a href="WMeshTecplot.mjs.html">WMeshTecplot.mjs</a>, <a href="WMeshTecplot.mjs.html#line46">line 46</a>
     </li></ul></dd>
     
 
@@ -1541,7 +1546,7 @@
 
     <h5 class="h5-examples">Example</h5>
     
-    <pre class="prettyprint"><code>let fp = '{path of file}'readTecplot(fp)    .then((ltdt) => {        console.log(ltdt)    })    .catch((err) => {        console.log(err)    })</code></pre>
+    <pre class="prettyprint"><code>readTecplot('{path of file}')    .catch((err) => {        console.log(err.message)        // => readTecplot is not implemented    })</code></pre>
 
 
 
@@ -1559,6 +1564,8 @@
         <th>Type</th>
 
         
+        <th>Attributes</th>
+        
 
         
 
@@ -1571,7 +1578,7 @@
 
         <tr>
             
-                <td class="name"><code>fp</code></td>
+                <td class="name"><code>fpDat</code></td>
             
 
             <td class="type">
@@ -1585,10 +1592,86 @@
             </td>
 
             
+                <td class="attributes">
+                
+
+                
+
+                
+                </td>
+            
 
             
 
-            <td class="description last"><p>輸入檔案位置字串</p></td>
+            <td class="description last"><p>輸入檔案位置字串(尚待開發，目前不使用)</p></td>
+        </tr>
+
+    
+
+        <tr>
+            
+                <td class="name"><code>name</code></td>
+            
+
+            <td class="type">
+            
+                
+<span class="param-type">String</span>
+
+
+
+            
+            </td>
+
+            
+                <td class="attributes">
+                
+                    &lt;optional><br>
+                
+
+                
+
+                
+                </td>
+            
+
+            
+
+            <td class="description last"><p>輸入名稱字串(尚待開發，目前不使用)</p></td>
+        </tr>
+
+    
+
+        <tr>
+            
+                <td class="name"><code>fpOut</code></td>
+            
+
+            <td class="type">
+            
+                
+<span class="param-type">String</span>
+
+
+
+            
+            </td>
+
+            
+                <td class="attributes">
+                
+                    &lt;optional><br>
+                
+
+                
+
+                
+                </td>
+            
+
+            
+
+            <td class="description last"><p>輸入輸出檔案位置字串(尚待開發，目前不使用)</p></td>
         </tr>
 
     
@@ -1614,7 +1697,7 @@
 
         
 <div class="param-desc">
-    <p>回傳Promise，resolve回傳ltdt(各數據列為物件陣列)，reject回傳錯誤訊息</p>
+    <p>回傳Promise，一律reject Error('readTecplot is not implemented')</p>
 </div>
 
 
@@ -1651,13 +1734,24 @@
 <dl class="details">
     
     <dt class="tag-description">Description:</dt>
-    <dd class="tag-description"><ul class="dummy"><li><p>輸出數據至Tecplot檔案</p></li></ul></dd>
+    <dd class="tag-description"><ul class="dummy"><li><p>輸出數據至Tecplot檔案</p>
+<p>全部檢測(含輸出檔案路徑與各mne之name、nodes、eles內容)先於開檔，無效即throw Error(reject)，不建立任何檔案、不動既有輸出檔，錯誤訊息只帶參數名、索引與種類，不回顯輸入值；檢測順序為(1)mnes形狀、(2)fpOut、(3)起各mne依序，故fpOut與mne皆無效時回fpOut之訊息；各mne之name、nodes、eles只讀取一次，寫出用的即為檢測過之值：
+(1)mnes須為有效物件或陣列，訊息'mnes is not an effective object or array'
+(2)fpOut須為非空且非純空白字串、不含NUL，不得為既存資料夾或以'/'、''結尾，訊息'invalid fpOut: must be a non-empty string'、'invalid fpOut: must be a non-blank string'、'invalid fpOut: must not contain a NUL character'、'invalid fpOut: must be a file path'
+(3)各mne之name須為有效字串(訊息'invalid name')，且不得含雙引號、反斜線與控制字元(含換行)，否則會破壞ZONE列，訊息'invalid mnes[i].name: must be a single-line string without double quotes, backslashes or control characters'(Tecplot文字之跳脫規則無法於本機驗證，故拒收而不跳脫)
+(4)各mne之nodes與eles須為有效陣列，訊息'nodes is not an effective array'、'eles is not an effective array'
+(5)各node之x、y、z須為有效數字(數字或十進位數字字串，去頭尾空白後轉為數字再寫出；缺漏、null、NaN、Infinity、非數字字串、布林、物件等無效，缺漏不以0取代，null不得使欄位消失而錯位)，訊息'invalid mnes[i].nodes[j].x: must be a valid number'
+(6)各node之mat、type缺漏(undefined)時寫入0，有給則須為有效數字(數字字串轉為數字再寫出)，訊息'invalid mnes[i].nodes[j].mat: must be a valid number'
+(7)各ele之nodes須為8個節點編號之一般陣列(缺漏、個數不符、型別化陣列如Int32Array皆無效)，各節點編號須為1至該mne之節點數之整數(整數字串亦可)，訊息'invalid mnes[i].eles[j].nodes: must be an array of 8 node numbers'、'invalid mnes[i].eles[j].nodes[k]: must be a node number (an integer from 1 to the number of nodes)'</p>
+<p>輸入多個物件時，各物件依序寫成同一檔案內之各個ZONE。</p>
+<p>整檔取代：先寫入同資料夾之暫存檔(檔名為「輸出檔名.隨機碼.tmp」)，完整寫完並關閉後才以rename取代輸出檔，寫入失敗(含寫入階段之同步例外)或取代失敗則結束串流並刪除暫存檔，輸出檔維持原狀(原有內容或不存在)，不截斷既有檔、不留半份檔案，且寫入串流必結束；故fpOut為連結(符號連結、junction)時無法取代，會reject</p>
+<p>寫入(I/O)失敗時reject，其值為wsemi之fs系函數之錯誤說明字串(不帶輸入值)；檢測失敗時reject Error</p></li></ul></dd>
     
 
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="WMeshTecplot.mjs.html">WMeshTecplot.mjs</a>, <a href="WMeshTecplot.mjs.html#line62">line 62</a>
+        <a href="WMeshTecplot.mjs.html">WMeshTecplot.mjs</a>, <a href="WMeshTecplot.mjs.html#line154">line 154</a>
     </li></ul></dd>
     
 
@@ -1770,7 +1864,7 @@
                 </td>
             
 
-            <td class="description last"><p>輸入數據物件或陣列，輸入物件須包含name、nodes、eles，輸入陣列時則各元素為物件(name、nodes、eles)</p></td>
+            <td class="description last"><p>輸入數據物件或陣列，輸入物件須包含name、nodes、eles，輸入陣列時則各元素為物件(name、nodes、eles)，nodes各元素為{x,y,z,mat,type}，eles各元素為{nodes}(8個節點編號，1開頭)</p></td>
         </tr>
 
     
@@ -1846,7 +1940,7 @@
                 </td>
             
 
-            <td class="description last"><p>輸入設定物件，預設{}</p></td>
+            <td class="description last"><p>輸入設定物件，預設{}(目前未使用)</p></td>
         </tr>
 
     
@@ -1872,7 +1966,7 @@
 
         
 <div class="param-desc">
-    <p>回傳Promise，resolve回傳成功訊息，reject回傳錯誤訊息</p>
+    <p>回傳Promise，resolve回傳undefined(檔案已寫完且已取代輸出檔)，reject回傳錯誤(Error或錯誤說明字串)</p>
 </div>
 
 
@@ -1914,7 +2008,7 @@
 <br class="clear">
 
 <footer>
-    Documentation generated by <a href="https://github.com/jsdoc3/jsdoc">JSDoc 4.0.5</a> on Sat Dec 05 2026 16:10:37 GMT+0800 (台北標準時間) using the <a href="https://github.com/clenemt/docdash">docdash</a> theme.
+    Documentation generated by <a href="https://github.com/jsdoc3/jsdoc">JSDoc 4.0.5</a> on Sun Dec 06 2026 23:48:58 GMT+0800 (台北標準時間) using the <a href="https://github.com/clenemt/docdash">docdash</a> theme.
 </footer>
 
 <script>prettyPrint();</script>

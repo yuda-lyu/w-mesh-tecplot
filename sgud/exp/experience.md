@@ -2,6 +2,20 @@
 
 本檔為執行工作時特有之累積經驗,留給後續之嘗試、執行與判斷,由agent自行編列、擴充與維護.
 
+## writeTecplot 等之輸入檢測與寫出安全(第 916 項,2026-12-06)
+
+- **wsemi 串流寫入器之行為**(`fsBuildWriteStreamText`,實測):`create(fp)` 即以 `'w'` 開檔(截斷既有檔),每次 `write` 附加 `'\n'`,`create` 回傳之 Promise 於結束時 resolve `undefined`、失敗時 reject 說明**字串**(非 `Error`)。故「先驗後開」必須在 `create` 之前完成;失敗不截斷既有檔只能寫暫存檔再改名(`fsRenameFileSafe(tmp, 目標, { overwrite: true })`,目標為連結時它拒收)。`bdw.end()` 回傳之 Promise 須與 `create` 之 Promise 都等到,才算串流已關閉,之後才可改名(Windows 上未關閉即改名會失敗)。
+- **wsemi `isenum` 之語意**:有限數字,或十進位數字字串(`'10'`、`' 12 '`、`'1e3'` 為有效,`''`、`'-'`、`'0x10'`、`'1e400'`、`'Infinity'`、`'NP'`、`'true'` 為無效);轉換用 `Number()`(K4:檢測值即使用值)。`iseint(v, { min, max })` 吃整數字串。檢測通過後寫出一律 `Number(...)`,否則數字字串會原樣相接(`convertColumn` 之 `'10' + 0.5` 得 `'100.5'`)。
+- **測「檢測先於任何副作用」**:包裝 `fs.createWriteStream` 記錄呼叫並於 `finally` 還原,斷言無效輸入下呼叫數為 0、既有目標之位元組不變、資料夾內無他檔;以「第 2 個 zone 無效」案證明前面 zone 不得已寫出。包裝須改 `fs` 預設匯出物件之屬性(wsemi 於呼叫時取用該物件之屬性,與 R-EXPNG-05 之 `injectFs` 同理)。
+- **測「寫入中途失敗」**:包裝 `fs.createWriteStream`,令回傳串流之 `write` 於第 4 次呼叫時 `destroy(new Error('injected failure'))` 並回 `false`(檔案已建立、內容不完整);斷言 reject 之原因含所注入之訊息(不只斷言有 reject,否則取代暫存檔時之他故 reject 亦通過)、注入確實發生 1 次、舊目標內容不變、資料夾只剩目標、所有串流皆已關閉或銷毀;不存在之目標同樣不建立。
+- **測「目標不可取代」**:①同行程內以 `fs.openSync(fp, O_RDONLY | 0x10000000)`(libuv 之 `UV_FS_O_EXLOCK`,Windows 獨占開檔)持有目標,先以 `renameSync` 探測獨占確實使改名失敗(探測只改名一次;未被擋則改回原名後 `this.skip()`,不使案因環境差異誤紅,也不留下被改名之檔),僅 Windows 跑;②目標為 junction(`fs.symlinkSync(資料夾, fp, 'junction')` 不需系統管理員權限,符號連結則 EPERM),測完先 `fs.rmSync(fp)` 拆連結再由 `after` 遞迴刪除夾具;斷言 reject、舊內容不變、連結與其目標不動、無 `.tmp`。
+- **現狀指紋之取得**:對修前版跑「合法輸入」案,預期位元組取自真實樣本 `_mesh/cv2tecplot.dat` 之對應行(樣本最小子集),不取修前版之輸出;修前版與修後版皆綠才算特徵化完成(對修前版 62 案中 22 綠,含合法輸入各案與未變之既有訊息案),之後才改 `src`。無效輸入案於修前版之紅,逐案核對紅之原因為預期者(修前先開串流再驗、截斷、接受 `null`、字串相接),不是測試本身寫錯。
+- **全樣本案**(`test/api-fullSample.test.mjs`):411 MB 之 `_mesh/mesh.json` 解析約 2.6 秒、堆積約 1 GB,`writeTecplot` 約 12 秒、輸出 140240246 位元組逐位等於 `_mesh/cv2tecplot.dat`;比對用分塊讀兩檔,不整檔讀入。`_mesh/` 不入版控,無檔時 `this.skip()` 並印原因,故在發布包或乾淨複本中此案為 pending。
+- **L3 對拍工具**:雜湊整個輸出樹(檔名清單加每檔內容),先以「多寫一檔、少寫一檔、改一個數字」三種變異驗工具本身;隨機合法輸入含 `-0`、`5e-324`、`1.7976931348623157e308`、`2 ** 53`、混合之 mat/type 浮點與整數、含多餘鍵之 node、1~3 個 mne 之物件與陣列兩種形式。`_mesh/cv2tecplot.lay` 不能當 `convertLay` 之來源(`parseViewData` 於 RANGEMIN 前遇 `SHOWAXIS` 行而拋 `invalid XDETAIL_RANGEMIN[]`,新舊版皆然,屬盤查 MT1),改以範本填入 19 鍵與 fn 之 lay 為來源,此時 slice 之輸出應逐位等於來源 lay(範本導出之 oracle,不取另一套手寫算式)。
+- **CRLF**:`src/WMeshTecplot.mjs`、`src/convertColumn.mjs`、`README.md` 為 CRLF,`src/convertLay.mjs` 與新測試檔為 LF;Edit 工具改 CRLF 檔時保留 CRLF(以 `file` 回驗),不要把多行 `old_string` 之換行寫成 LF 以外之形式。
+- **外審後補強之三處**(外審者讀碼與測試所指,各以變異驗證其測試有鑑別力):①寫入階段(`bdw.write`、`core`)原不在 try 內,同步例外(如串流已銷毀後 `write` 同步拋錯,或存取子拋錯)會跳過 `bdw.end()` 與刪暫存檔而殘留半份暫存檔與開著之串流;現包 try/catch,走與 I/O 失敗同一條清理路徑,測試以「令串流 `write` 第 4 次同步拋錯」注入。②檢測與寫出各自讀一次屬性時,有 getter 之輸入可在兩次之間改變(檢測過之值非寫出之值);現 `chkMne` 回傳檢測過之 `{ name, nodes, eles }`,寫出階段只用它(不快照 400 萬節點之內容,V11「只讀一次」依其範圍適用於選項鍵而非資料列,但各 mne 之 name、nodes、eles 三個屬性仍只讀一次),測試以 getter 計數。③「失敗後可再寫同一目標」原只涵蓋驗證失敗(開檔前),補上 I/O 失敗(串流中途銷毀)後再寫並比對位元組。另 README 曾把檢測順序寫反(實為 mnes、fpOut、各 mne),以「fpOut 與 mne 皆無效」案固定順序;`ele.nodes` 原以 `join` 偶然可寫出型別化陣列,現只收一般陣列(README〈Breaking changes〉已載,測試釘住)。
+- **`name` 引號之取捨**:本機無 Tecplot、不連網,Tecplot 文字之跳脫規則無法驗證,錯誤之跳脫會悄悄寫出與使用者所給不同之標題,故拒收。若日後在有 Tecplot 之機器驗證出跳脫規則(`\"`、`\\`),可改為跳脫並放寬規則,屆時同步改 R-WT-04 與 README 〈Breaking changes〉。
+
 ## execExportPng(Gitea #148,2026-11-15)
 
 ### 本機無 Tecplot 時,如何實跑 execExportPng 之測試

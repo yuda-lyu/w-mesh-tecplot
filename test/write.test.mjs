@@ -1,11 +1,786 @@
 import assert from 'assert'
+import fs from 'fs'
+import path from 'path'
+import wmt from '../src/WMeshTecplot.mjs'
+
+
+//測試之臨時資料夾(test/_tmp/write), 每案用獨立子夾, 測完整夾刪除; 不使用./tmp
+let fdBase = path.resolve('./test/_tmp/write')
+let nFd = 0
+
+//mkd, 建立本案專用之空資料夾
+let mkd = () => {
+    nFd++
+    let fd = path.join(fdBase, `c${nFd}`)
+    fs.mkdirSync(fd, { recursive: true })
+    return fd
+}
+
+//ls, 列出資料夾內之項目名稱(已排序)
+let ls = (fd) => {
+    return fs.readdirSync(fd).sort()
+}
+
+//rd, 讀檔(utf8)
+let rd = (fp) => {
+    return fs.readFileSync(fp, 'utf8')
+}
+
+//isErr, 斷言reject之值為Error且訊息全文相同(訊息規格: 帶參數名與索引, 不回顯輸入值)
+let isErr = (msg) => {
+    return (err) => {
+        assert.ok(err instanceof Error, 'should reject with an Error')
+        assert.strictEqual(err.message, msg)
+        return true
+    }
+}
+
+
+//真實樣本之最小子集: 取自實際網格(_mesh/mesh.json)之前3個元素與其16個節點(節點與元素編號重排為1~16、1~3),
+//預期各行(LINES)取自對該網格實際輸出之Tecplot檔(_mesh/cv2tecplot.dat)之對應行(元素行依重排後之編號)
+let NODES = [{ 'indn': 1, 'key': '104-82-1', 'x': 321950, 'y': 2730750, 'z': -35, 'mat': 2, 'active': 1 }, { 'indn': 2, 'key': '104-83-1', 'x': 321950, 'y': 2730850, 'z': -35, 'mat': 2, 'active': 1 }, { 'indn': 3, 'key': '104-84-1', 'x': 321950, 'y': 2730950, 'z': -35, 'mat': 2, 'active': 1 }, { 'indn': 4, 'key': '105-82-1', 'x': 322050, 'y': 2730750, 'z': -35, 'mat': 2, 'active': 1 }, { 'indn': 5, 'key': '105-83-1', 'x': 322050, 'y': 2730850, 'z': -35, 'mat': 2, 'active': 1 }, { 'indn': 6, 'key': '105-84-1', 'x': 322050, 'y': 2730950, 'z': -35, 'mat': 2, 'active': 1 }, { 'indn': 7, 'key': '106-82-1', 'x': 322150, 'y': 2730750, 'z': -35, 'mat': 2, 'active': 1 }, { 'indn': 8, 'key': '106-83-1', 'x': 322150, 'y': 2730850, 'z': -35, 'mat': 2, 'active': 1 }, { 'indn': 9, 'key': '104-82-2', 'x': 321950, 'y': 2730750, 'z': -33.96424, 'mat': 2, 'active': 1 }, { 'indn': 10, 'key': '104-83-2', 'x': 321950, 'y': 2730850, 'z': -33.97165, 'mat': 2, 'active': 1 }, { 'indn': 11, 'key': '104-84-2', 'x': 321950, 'y': 2730950, 'z': -33.97869, 'mat': 2, 'active': 1 }, { 'indn': 12, 'key': '105-82-2', 'x': 322050, 'y': 2730750, 'z': -33.96254, 'mat': 2, 'active': 1 }, { 'indn': 13, 'key': '105-83-2', 'x': 322050, 'y': 2730850, 'z': -33.97009, 'mat': 2, 'active': 1 }, { 'indn': 14, 'key': '105-84-2', 'x': 322050, 'y': 2730950, 'z': -33.97727, 'mat': 2, 'active': 1 }, { 'indn': 15, 'key': '106-82-2', 'x': 322150, 'y': 2730750, 'z': -33.9609, 'mat': 2, 'active': 1 }, { 'indn': 16, 'key': '106-83-2', 'x': 322150, 'y': 2730850, 'z': -33.9686, 'mat': 2, 'active': 1 }]
+let ELES = [{ 'inde': 1, 'nodes': [1, 4, 5, 2, 9, 12, 13, 10], 'mat': 2 }, { 'inde': 2, 'nodes': [2, 5, 6, 3, 10, 13, 14, 11], 'mat': 2 }, { 'inde': 3, 'nodes': [4, 7, 8, 5, 12, 15, 16, 13], 'mat': 2 }]
+let LINES = [
+    '321950 2730750 -35 2 0',
+    '321950 2730850 -35 2 0',
+    '321950 2730950 -35 2 0',
+    '322050 2730750 -35 2 0',
+    '322050 2730850 -35 2 0',
+    '322050 2730950 -35 2 0',
+    '322150 2730750 -35 2 0',
+    '322150 2730850 -35 2 0',
+    '321950 2730750 -33.96424 2 0',
+    '321950 2730850 -33.97165 2 0',
+    '321950 2730950 -33.97869 2 0',
+    '322050 2730750 -33.96254 2 0',
+    '322050 2730850 -33.97009 2 0',
+    '322050 2730950 -33.97727 2 0',
+    '322150 2730750 -33.9609 2 0',
+    '322150 2730850 -33.9686 2 0',
+    '1 4 5 2 9 12 13 10',
+    '2 5 6 3 10 13 14 11',
+    '4 7 8 5 12 15 16 13',
+]
+let HEAD = 'TITLE = "Mesh" VARIABLES = "X", "Y", "Z", "M", "TYPE"'
+
+//mkMne, 取得樣本之深層複本(各案可自行改動)
+let mkMne = (name) => {
+    return { name, nodes: JSON.parse(JSON.stringify(NODES)), eles: JSON.parse(JSON.stringify(ELES)) }
+}
+
+//expectSample, 樣本寫成單一ZONE之預期全文(依Tecplot ASCII格式逐行組成, 與被測碼無關)
+let expectSample = (name) => {
+    return `${HEAD}\nZONE T="${name}",N=16, E=3, F=fepoint, ET=brick\n${LINES.join('\n')}\n`
+}
+
+//run, 呼叫writeTecplot並記錄其間建立之寫入串流, 回傳{ err, ret, streams }; 供斷言「檢測先於開檔」與「串流必結束」
+let run = async(mnes, fp) => {
+    let streams = []
+    let createWriteStream = fs.createWriteStream
+    fs.createWriteStream = function(...args) {
+        let s = createWriteStream.apply(this, args)
+        streams.push(s)
+        return s
+    }
+    let err = null
+    let ret
+    try {
+        ret = await wmt.writeTecplot(mnes, fp)
+    }
+    catch (e) {
+        err = e
+    }
+    finally {
+        fs.createWriteStream = createWriteStream
+    }
+    return { err, ret, streams }
+}
+
+//wantReject, 於放有舊檔之資料夾執行, 斷言: reject(Error, 訊息全文)、不建立任何寫入串流(檢測先於開檔)、舊檔內容不變、資料夾內無他檔
+let wantReject = async(mnes, msg) => {
+    let fd = mkd()
+    let fp = path.join(fd, 'a.dat')
+    fs.writeFileSync(fp, 'OLD CONTENT\n')
+    let { err, streams } = await run(mnes, fp)
+    assert.ok(err !== null, 'should reject')
+    isErr(msg)(err)
+    assert.strictEqual(streams.length, 0, 'no file may be opened before validation')
+    assert.strictEqual(rd(fp), 'OLD CONTENT\n', 'the existing file must be untouched')
+    assert.deepStrictEqual(ls(fd), ['a.dat'])
+}
 
 
 describe('write', function() {
 
-    it('test for write', function() {
-        //檔案過大不使用自動化test
-        assert.strict.deepEqual(1, 1)
+    after(function() {
+        //清除本檔之臨時資料夾, 上層test/_tmp為空時一併移除(非空則保留)
+        fs.rmSync(fdBase, { recursive: true, force: true })
+        try {
+            fs.rmdirSync(path.dirname(fdBase))
+        }
+        catch (err) {}
+    })
+
+    describe('valid input: the output is unchanged (real sample subset)', function() {
+
+        it('a single object: exact bytes, resolves undefined', async function() {
+            let fd = mkd()
+            let fp = path.join(fd, 'a.dat')
+            let ret = await wmt.writeTecplot(mkMne('cv2tecplot'), fp)
+            assert.strictEqual(ret, undefined)
+            assert.strictEqual(rd(fp), expectSample('cv2tecplot'))
+            assert.deepStrictEqual(ls(fd), ['a.dat'])
+        })
+
+        it('an array of one object is the same as the object', async function() {
+            let fd = mkd()
+            let fp = path.join(fd, 'a.dat')
+            await wmt.writeTecplot([mkMne('cv2tecplot')], fp)
+            assert.strictEqual(rd(fp), expectSample('cv2tecplot'))
+        })
+
+        it('several objects are written as several ZONEs of the same file, in order', async function() {
+            let fd = mkd()
+            let fp = path.join(fd, 'a.dat')
+            await wmt.writeTecplot([mkMne('first'), mkMne('second')], fp)
+            let z = (name) => `ZONE T="${name}",N=16, E=3, F=fepoint, ET=brick\n${LINES.join('\n')}\n`
+            assert.strictEqual(rd(fp), `${HEAD}\n${z('first')}${z('second')}`)
+            assert.deepStrictEqual(ls(fd), ['a.dat'])
+        })
+
+        it('mat and type missing are written as 0; other keys of nodes and eles are ignored', async function() {
+            let fd = mkd()
+            let fp = path.join(fd, 'a.dat')
+            let mne = {
+                name: 'm',
+                nodes: [
+                    { x: 1, y: 2, z: 3 },
+                    { x: 4, y: 5, z: 6, mat: 7 },
+                    { x: 7, y: 8, z: 9, mat: 3, type: 8, key: 'k', active: 1, other: { a: 1 } },
+                    { x: 1, y: 1, z: 1, mat: undefined, type: undefined },
+                ],
+                eles: [{ nodes: [1, 2, 3, 4, 1, 2, 3, 4], mat: 9, other: 'z' }],
+            }
+            await wmt.writeTecplot(mne, fp)
+            assert.strictEqual(rd(fp), `${HEAD}\nZONE T="m",N=4, E=1, F=fepoint, ET=brick\n1 2 3 0 0\n4 5 6 7 0\n7 8 9 3 8\n1 1 1 0 0\n1 2 3 4 1 2 3 4\n`)
+        })
+
+        it('numbers are written the way JavaScript prints them (negative, decimal, exponent, -0)', async function() {
+            let fd = mkd()
+            let fp = path.join(fd, 'a.dat')
+            let mne = {
+                name: 'm',
+                nodes: [
+                    { x: -1.5, y: 1e21, z: 1.5e-7, mat: -0, type: 0.1 + 0.2 },
+                    { x: 123456789.123456, y: -0.000001, z: 2 ** 53, mat: 1e-7, type: -3 },
+                ],
+                eles: [{ nodes: [1, 2, 1, 2, 1, 2, 1, 2] }],
+            }
+            await wmt.writeTecplot(mne, fp)
+            assert.strictEqual(rd(fp), `${HEAD}\nZONE T="m",N=2, E=1, F=fepoint, ET=brick\n-1.5 1e+21 1.5e-7 0 0.30000000000000004\n123456789.123456 -0.000001 9007199254740992 1e-7 -3\n1 2 1 2 1 2 1 2\n`)
+        })
+
+        it('numeric strings made of plain digits are written as the same digits', async function() {
+            let fd = mkd()
+            let fp = path.join(fd, 'a.dat')
+            let mne = {
+                name: 'm',
+                nodes: [
+                    { x: '10', y: '-2.5', z: '30', mat: '1', type: '2' },
+                    { x: 1, y: 2, z: 3 },
+                ],
+                eles: [{ nodes: ['1', '2', 1, 2, 1, 2, 1, 2] }],
+            }
+            await wmt.writeTecplot(mne, fp)
+            assert.strictEqual(rd(fp), `${HEAD}\nZONE T="m",N=2, E=1, F=fepoint, ET=brick\n10 -2.5 30 1 2\n1 2 3 0 0\n1 2 1 2 1 2 1 2\n`)
+        })
+
+        it('a name with spaces, commas, apostrophes, single quotes and non-ASCII is written as given', async function() {
+            let fd = mkd()
+            let fp = path.join(fd, 'a.dat')
+            let name = `zone a, b's 中文 (1)/x`
+            await wmt.writeTecplot(mkMne(name), fp)
+            assert.strictEqual(rd(fp), expectSample(name))
+        })
+
+        it('an existing target is replaced', async function() {
+            let fd = mkd()
+            let fp = path.join(fd, 'a.dat')
+            fs.writeFileSync(fp, 'OLD CONTENT '.repeat(1000))
+            await wmt.writeTecplot(mkMne('n'), fp)
+            assert.strictEqual(rd(fp), expectSample('n'))
+            assert.deepStrictEqual(ls(fd), ['a.dat'])
+        })
+
+        it('a path with a ".." segment is resolved first: written where it points, no folder created', async function() {
+            let fd = mkd()
+            let fp = `${fd}${path.sep}missing${path.sep}..${path.sep}a.dat` //path.join會先正規化, 故以字串組合保留..
+            await wmt.writeTecplot(mkMne('n'), fp)
+            assert.deepStrictEqual(ls(fd), ['a.dat'])
+            assert.strictEqual(rd(path.join(fd, 'a.dat')), expectSample('n'))
+        })
+
+        it('the folder of the target does not exist: rejects, creates nothing', async function() {
+            let fd = mkd()
+            let fp = path.join(fd, 'missing', 'a.dat')
+            await assert.rejects(wmt.writeTecplot(mkMne('n'), fp))
+            assert.deepStrictEqual(ls(fd), [])
+        })
+
+    })
+
+    describe('invalid mnes, name, nodes, eles (existing messages are kept, now raised before any file is opened)', function() {
+
+        it('mnes is not an effective object or array', async function() {
+            for (let v of [null, undefined, 5, 'abc', true, [], {}]) {
+                await wantReject(v, 'mnes is not an effective object or array')
+            }
+        })
+
+        it('name missing, empty or not a string', async function() {
+            for (let v of [undefined, null, '', 5, true, {}, ['a']]) {
+                let mne = mkMne('n')
+                mne.name = v
+                await wantReject(mne, 'invalid name')
+            }
+            let mne = mkMne('n')
+            delete mne.name
+            await wantReject(mne, 'invalid name')
+            await wantReject([mkMne('n'), mne], 'invalid name') //第2筆無效時, 第1筆不得已寫出
+        })
+
+        it('nodes is not an effective array', async function() {
+            for (let v of [undefined, null, [], 'abc', 5, {}]) {
+                let mne = mkMne('n')
+                mne.nodes = v
+                await wantReject(mne, 'nodes is not an effective array')
+            }
+            let mne = mkMne('n')
+            delete mne.nodes
+            await wantReject([mkMne('n'), mne], 'nodes is not an effective array')
+        })
+
+        it('eles is not an effective array', async function() {
+            for (let v of [undefined, null, [], 'abc', 5, {}]) {
+                let mne = mkMne('n')
+                mne.eles = v
+                await wantReject(mne, 'eles is not an effective array')
+            }
+            let mne = mkMne('n')
+            delete mne.eles
+            await wantReject([mkMne('n'), mne], 'eles is not an effective array')
+        })
+
+    })
+
+    //無效之數字(x、y、z須為有效數字, 缺漏不得以0取代; mat、type缺漏為0, 有給則須為有效數字)
+    let BAD_NUMS = [
+        ['null', null],
+        ['NaN', NaN],
+        ['Infinity', Infinity],
+        ['-Infinity', -Infinity],
+        ['abc', 'abc'],
+        ['empty string', ''],
+        ['blank string', '  '],
+        ['dash', '-'],
+        ['NP', 'NP'],
+        ['hex string', '0x10'],
+        ['overflow string', '1e400'],
+        ['underflow string', '1e-400'],
+        ['Infinity string', 'Infinity'],
+        ['true string', 'true'],
+        ['thousands separator', '1,234'],
+        ['true', true],
+        ['false', false],
+        ['object', {}],
+        ['array', [1]],
+        ['BigInt', 10n],
+        ['Number object', new Number(1)], // eslint-disable-line no-new-wrappers
+    ]
+
+    describe('invalid node values: rejected with the index, before any file is opened', function() {
+
+        for (let ax of ['x', 'y', 'z']) {
+            it(`${ax}: ${BAD_NUMS.length} invalid values, a missing key, and a node that is not an object`, async function() {
+                for (let [title, v] of BAD_NUMS) {
+                    let mne = mkMne('n')
+                    mne.nodes[2][ax] = v
+                    try {
+                        await wantReject(mne, `invalid mnes[0].nodes[2].${ax}: must be a valid number`)
+                    }
+                    catch (err) {
+                        err.message = `[${title}] ${err.message}`
+                        throw err
+                    }
+                }
+
+                //缺漏(不得補0)與明確給undefined
+                let mne = mkMne('n')
+                delete mne.nodes[2][ax]
+                await wantReject(mne, `invalid mnes[0].nodes[2].${ax}: must be a valid number`)
+                mne = mkMne('n')
+                mne.nodes[2][ax] = undefined
+                await wantReject(mne, `invalid mnes[0].nodes[2].${ax}: must be a valid number`)
+            })
+        }
+
+        it('a node that is not an object (null, number, string, array)', async function() {
+            for (let v of [null, undefined, 5, 'abc', [1, 2, 3]]) {
+                let mne = mkMne('n')
+                mne.nodes[5] = v
+                await wantReject(mne, 'invalid mnes[0].nodes[5].x: must be a valid number')
+            }
+        })
+
+        for (let k of ['mat', 'type']) {
+            it(`${k}: ${BAD_NUMS.length} invalid values (a missing ${k} is written as 0)`, async function() {
+                for (let [title, v] of BAD_NUMS) {
+                    let mne = mkMne('n')
+                    mne.nodes[3][k] = v
+                    try {
+                        await wantReject(mne, `invalid mnes[0].nodes[3].${k}: must be a valid number`)
+                    }
+                    catch (err) {
+                        err.message = `[${title}] ${err.message}`
+                        throw err
+                    }
+                }
+            })
+        }
+
+        it('the index of the zone is given (several objects), and nothing of the earlier zones is written', async function() {
+            let bad = mkMne('b')
+            bad.nodes[7].y = null
+            await wantReject([mkMne('a'), bad], 'invalid mnes[1].nodes[7].y: must be a valid number')
+            await wantReject([mkMne('a'), mkMne('b'), bad], 'invalid mnes[2].nodes[7].y: must be a valid number')
+        })
+
+        it('numeric strings are converted: the written value is the number the string stands for', async function() {
+            let fd = mkd()
+            let fp = path.join(fd, 'a.dat')
+            let mne = {
+                name: 'm',
+                nodes: [
+                    { x: ' 12 ', y: '1e3', z: '010', mat: ' 2 ', type: '-0.50' },
+                    { x: '+7', y: '.5', z: '5.', mat: '1E2', type: '3e-2' },
+                ],
+                eles: [{ nodes: [' 1 ', '2', '1e0', '2.0', '1', '2', '1', '2'] }],
+            }
+            await wmt.writeTecplot(mne, fp)
+            assert.strictEqual(rd(fp), `${HEAD}\nZONE T="m",N=2, E=1, F=fepoint, ET=brick\n12 1000 10 2 -0.5\n7 0.5 5 100 0.03\n1 2 1 2 1 2 1 2\n`)
+        })
+
+    })
+
+    describe('invalid element nodes: rejected with the index, before any file is opened', function() {
+
+        let MSG_ARR = (i, j) => `invalid mnes[${i}].eles[${j}].nodes: must be an array of 8 node numbers`
+        let MSG_NO = (i, j, k) => `invalid mnes[${i}].eles[${j}].nodes[${k}]: must be a node number (an integer from 1 to the number of nodes)`
+
+        it('nodes missing, not an array, or not 8 entries (missing used to be written as an empty line)', async function() {
+            //Int32Array: 修前以join寫出(偶然可用), 現只收一般陣列(README〈Breaking changes〉已載)
+            for (let v of [undefined, null, 'abc', 5, {}, [], [1, 2, 3, 4, 5, 6, 7], [1, 2, 3, 4, 5, 6, 7, 8, 9], new Int32Array([1, 2, 3, 4, 5, 6, 7, 8])]) {
+                let mne = mkMne('n')
+                mne.eles[1].nodes = v
+                await wantReject(mne, MSG_ARR(0, 1))
+            }
+            let mne = mkMne('n')
+            delete mne.eles[1].nodes
+            await wantReject(mne, MSG_ARR(0, 1))
+        })
+
+        it('an element that is not an object (null, number, string)', async function() {
+            for (let v of [null, undefined, 5, 'abc']) {
+                let mne = mkMne('n')
+                mne.eles[2] = v
+                await wantReject(mne, MSG_ARR(0, 2))
+            }
+        })
+
+        it('every one of the 8 positions is checked (first and last included)', async function() {
+            for (let k = 0; k < 8; k++) {
+                for (let v of [null, 0, 17, -1, 1.5, '1.5', 'a', NaN, Infinity, true, 1n, '']) {
+                    let mne = mkMne('n')
+                    mne.eles[1].nodes[k] = v
+                    await wantReject(mne, MSG_NO(0, 1, k))
+                }
+            }
+        })
+
+        it('the node numbers are 1 to the number of nodes (both ends accepted)', async function() {
+            let fd = mkd()
+            let fp = path.join(fd, 'a.dat')
+            let mne = mkMne('n')
+            mne.eles[0].nodes = [1, 16, 1, 16, 1, 16, 1, 16]
+            await wmt.writeTecplot(mne, fp)
+            assert.strictEqual(rd(fp), expectSample('n').replace('1 4 5 2 9 12 13 10', '1 16 1 16 1 16 1 16'))
+        })
+
+        it('the number of nodes is that of the same zone (several objects)', async function() {
+            let small = {
+                name: 's',
+                nodes: [{ x: 0, y: 0, z: 0 }, { x: 1, y: 0, z: 0 }],
+                eles: [{ nodes: [1, 2, 1, 2, 1, 2, 1, 3] }], //3超過本zone之節點數2(即使他zone有16個)
+            }
+            await wantReject([mkMne('a'), small], MSG_NO(1, 0, 7))
+        })
+
+    })
+
+    describe('name: a double quote, a backslash or a control character would break the ZONE line', function() {
+
+        let MSG = (i) => `invalid mnes[${i}].name: must be a single-line string without double quotes, backslashes or control characters`
+
+        //Tecplot之ZONE列以雙引號括住標題; 雙引號會提早結束標題而使其後之文字被當成ZONE參數, 換行會拆行; 反斜線為Tecplot文字之跳脫字元, 結尾之反斜線會跳脫收尾之雙引號
+        it('rejected (no escaping is attempted: the escape rules of Tecplot cannot be verified here)', async function() {
+            let BAD = [
+                'a"b',
+                '"',
+                'abc"',
+                'a\\b',
+                'abc\\',
+                'a\nb',
+                'a\rb',
+                'a\r\nb',
+                'a\tb',
+                'a\x00b',
+                'a\x1fb',
+                'a\x7fb',
+                'x",N=1, E=1, F=fepoint, ET=brick\nZONE T="y', //標題注入ZONE參數與另一個ZONE列
+            ]
+            for (let v of BAD) {
+                await wantReject(mkMne(v), MSG(0))
+            }
+            await wantReject([mkMne('ok'), mkMne('a"b')], MSG(1))
+            await wantReject([mkMne('ok'), mkMne('ok2'), mkMne('a\nb')], MSG(2))
+        })
+
+    })
+
+    describe('fpOut: invalid targets are rejected before any file is opened', function() {
+
+        it('not a non-empty string, a NUL character, blank', async function() {
+            let cases = [
+                [undefined, 'invalid fpOut: must be a non-empty string'],
+                [null, 'invalid fpOut: must be a non-empty string'],
+                [5, 'invalid fpOut: must be a non-empty string'],
+                ['', 'invalid fpOut: must be a non-empty string'],
+                [{}, 'invalid fpOut: must be a non-empty string'],
+                ['a\0b.dat', 'invalid fpOut: must not contain a NUL character'],
+                ['   ', 'invalid fpOut: must be a non-blank string'],
+            ]
+            for (let [v, msg] of cases) {
+                let { err, streams } = await run(mkMne('n'), v)
+                assert.ok(err !== null, 'should reject')
+                isErr(msg)(err)
+                assert.strictEqual(streams.length, 0)
+            }
+        })
+
+        it('check order: mnes shape, then fpOut, then each mne (both invalid: the fpOut message wins)', async function() {
+            let bad = mkMne('n')
+            bad.nodes[0].x = null
+            let { err, streams } = await run(bad, '')
+            isErr('invalid fpOut: must be a non-empty string')(err)
+            assert.strictEqual(streams.length, 0)
+
+            //mnes形狀最先: mnes無效時不論fpOut為何, 回mnes之訊息
+            let r = await run(null, '')
+            isErr('mnes is not an effective object or array')(r.err)
+        })
+
+        it('an existing folder, or a path ending with a separator', async function() {
+            let fd = mkd()
+            let fdSub = path.join(fd, 'sub')
+            fs.mkdirSync(fdSub)
+            for (let v of [fdSub, `${fdSub}${path.sep}`, `${fdSub}/`, path.join(fd, 'new') + path.sep, path.join(fd, 'new') + '/']) {
+                let { err, streams } = await run(mkMne('n'), v)
+                assert.ok(err !== null, 'should reject')
+                isErr('invalid fpOut: must be a file path')(err)
+                assert.strictEqual(streams.length, 0)
+            }
+            assert.deepStrictEqual(ls(fd), ['sub'])
+            assert.deepStrictEqual(ls(path.join(fd, 'sub')), [])
+        })
+
+    })
+
+    describe('writing is all-or-nothing (no truncated target, no half file, no open stream, no temporary file)', function() {
+
+        it('the second zone is invalid: the existing target is not truncated and nothing is created', async function() {
+            let bad = mkMne('b')
+            bad.nodes[0].x = 'abc'
+            await wantReject([mkMne('a'), bad], 'invalid mnes[1].nodes[0].x: must be a valid number')
+        })
+
+        it('a failed call leaves no stream open (every stream created is closed or destroyed)', async function() {
+            let fd = mkd()
+            let fp = path.join(fd, 'a.dat')
+            let bad = mkMne('b')
+            bad.nodes[1].z = null
+            let { err, streams } = await run([mkMne('a'), bad], fp)
+            assert.ok(err !== null)
+            assert.strictEqual(streams.length, 0, 'validation failure must not open any stream')
+            for (let s of streams) {
+                assert.ok(s.closed || s.destroyed, 'a stream is left open')
+            }
+        })
+
+        it('a synchronous throw while writing still ends the stream, removes the temporary file and keeps the old target', async function() {
+            let fd = mkd()
+            let fp = path.join(fd, 'a.dat')
+            fs.writeFileSync(fp, 'OLD CONTENT\n')
+
+            //令串流之write於第4次呼叫時同步拋錯(檢測已通過後之寫入階段例外), 其前3行已寫入暫存檔
+            let createWriteStream = fs.createWriteStream
+            let streams = []
+            let thrown = 0
+            fs.createWriteStream = function(fpw, opt) {
+                let s = createWriteStream.call(this, fpw, opt)
+                streams.push(s)
+                let write = s.write.bind(s)
+                let n = 0
+                s.write = (...args) => {
+                    n++
+                    if (n === 4) {
+                        thrown++
+                        throw new Error('injected sync failure')
+                    }
+                    return write(...args)
+                }
+                return s
+            }
+            try {
+                await assert.rejects(wmt.writeTecplot(mkMne('n'), fp), (err) => err instanceof Error && err.message === 'injected sync failure')
+            }
+            finally {
+                fs.createWriteStream = createWriteStream
+            }
+            assert.strictEqual(thrown, 1)
+            assert.strictEqual(rd(fp), 'OLD CONTENT\n')
+            assert.deepStrictEqual(ls(fd), ['a.dat'])
+            assert.strictEqual(streams.length, 1)
+            for (let s of streams) {
+                assert.ok(s.closed, 'a stream is left open')
+            }
+        })
+
+        it('name, nodes and eles of each mne are read once, the checked values are the ones written', async function() {
+            let fd = mkd()
+            let fp = path.join(fd, 'a.dat')
+            let base = mkMne('n')
+            let reads = { name: 0, nodes: 0, eles: 0 }
+            let mne = {}
+            for (let k of ['name', 'nodes', 'eles']) {
+                Object.defineProperty(mne, k, {
+                    enumerable: true,
+                    get() {
+                        reads[k]++
+                        return base[k]
+                    },
+                })
+            }
+            await wmt.writeTecplot(mne, fp)
+            assert.deepStrictEqual(reads, { name: 1, nodes: 1, eles: 1 })
+            assert.strictEqual(rd(fp), expectSample('n'))
+        })
+
+        it('success leaves only the target (no temporary file), all streams closed', async function() {
+            let fd = mkd()
+            let fp = path.join(fd, 'a.dat')
+            let { err, streams } = await run(mkMne('n'), fp)
+            assert.strictEqual(err, null)
+            assert.deepStrictEqual(ls(fd), ['a.dat'])
+            for (let s of streams) {
+                assert.ok(s.closed, 'a stream is left open')
+            }
+        })
+
+        it('a target that cannot be replaced: rejects, keeps the old content, leaves no temporary file', async function() {
+            if (process.platform !== 'win32') {
+                this.skip() //以不共用開檔(UV_FS_O_EXLOCK)使rename失敗, 僅Windows
+            }
+            let fd = mkd()
+            let fp = path.join(fd, 'a.dat')
+            fs.writeFileSync(fp, 'OLD CONTENT\n')
+            let h = fs.openSync(fp, fs.constants.O_RDONLY | 0x10000000)
+            try {
+                //前提: 獨占開檔確實使改名失敗(依libuv實作, 否則略過, 不使本案因環境差異而誤紅)
+                //探測只改名一次: 失敗(被擋)才續行; 成功(未被擋)則改回原名後略過, 不留下被改名之檔
+                let fp2 = `${fp}.probe`
+                let blocked = false
+                try {
+                    fs.renameSync(fp, fp2)
+                }
+                catch (err) {
+                    blocked = true
+                }
+                if (!blocked) {
+                    fs.renameSync(fp2, fp)
+                    this.skip()
+                }
+                await assert.rejects(wmt.writeTecplot(mkMne('n'), fp))
+            }
+            finally {
+                fs.closeSync(h)
+            }
+            assert.strictEqual(rd(fp), 'OLD CONTENT\n')
+            assert.deepStrictEqual(ls(fd), ['a.dat'])
+        })
+
+        it('the target is replaced only after the temporary file has been closed', async function() {
+            let fd = mkd()
+            let fp = path.join(fd, 'a.dat')
+            let ev = []
+            let createWriteStream = fs.createWriteStream
+            let renameSync = fs.renameSync
+            fs.createWriteStream = function(fpw, opt) {
+                let s = createWriteStream.call(this, fpw, opt)
+                if (String(fpw).endsWith('.tmp')) {
+                    s.on('close', () => {
+                        ev.push('close')
+                    })
+                }
+                return s
+            }
+            fs.renameSync = function(fpOld, fpNew) {
+                ev.push('rename')
+                return renameSync.call(this, fpOld, fpNew)
+            }
+            try {
+                await wmt.writeTecplot(mkMne('n'), fp)
+            }
+            finally {
+                fs.createWriteStream = createWriteStream
+                fs.renameSync = renameSync
+            }
+            assert.deepStrictEqual(ev, ['close', 'rename'])
+            assert.strictEqual(rd(fp), expectSample('n'))
+        })
+
+        it('a target that is a link to a folder (junction) cannot be replaced: rejects, leaves the link and its target untouched, no temporary file', async function() {
+            let fd = mkd()
+            let fdSub = path.join(fd, 'sub')
+            fs.mkdirSync(fdSub)
+            fs.writeFileSync(path.join(fdSub, 'keep.txt'), 'KEEP')
+            let fp = path.join(fd, 'link.dat')
+            try {
+                fs.symlinkSync(fdSub, fp, 'junction') //目錄連結(junction), Windows無須系統管理員權限
+            }
+            catch (err) {
+                this.skip() //無法建立連結之環境
+            }
+            try {
+                await assert.rejects(wmt.writeTecplot(mkMne('n'), fp))
+                assert.ok(fs.lstatSync(fp).isSymbolicLink(), 'the link should remain')
+                assert.deepStrictEqual(ls(fd), ['link.dat', 'sub'])
+                assert.deepStrictEqual(ls(fdSub), ['keep.txt'])
+            }
+            finally {
+                fs.rmSync(fp) //先拆除連結再由after遞迴刪除夾具(遞迴刪除前須拆目錄連結)
+            }
+        })
+
+        it('a write error in the middle of the stream rejects with its cause, keeps the old content, leaves no temporary file', async function() {
+            let fd = mkd()
+            let fp = path.join(fd, 'a.dat')
+            fs.writeFileSync(fp, 'OLD CONTENT\n')
+
+            //於寫入串流之第4行時注入I/O失敗(模擬磁碟寫滿等), 檔案已建立且內容不完整
+            let createWriteStream = fs.createWriteStream
+            let injected = 0
+            let streams = []
+            fs.createWriteStream = function(fpw, opt) {
+                let s = createWriteStream.call(this, fpw, opt)
+                streams.push(s)
+                let write = s.write.bind(s)
+                let n = 0
+                s.write = (...args) => {
+                    n++
+                    if (n === 4) {
+                        injected++
+                        s.destroy(new Error('injected failure'))
+                    }
+                    return n < 4 ? write(...args) : false
+                }
+                return s
+            }
+            try {
+                //reject之原因須為注入之寫入失敗(而非其後取代暫存檔時之失敗)
+                await assert.rejects(wmt.writeTecplot(mkMne('n'), fp), (err) => /injected failure/.test(String(err)))
+            }
+            finally {
+                fs.createWriteStream = createWriteStream
+            }
+            assert.strictEqual(injected, 1)
+            assert.strictEqual(rd(fp), 'OLD CONTENT\n')
+            assert.deepStrictEqual(ls(fd), ['a.dat'])
+            for (let s of streams) {
+                assert.ok(s.closed || s.destroyed, 'a stream is left open')
+            }
+
+            //同樣之失敗發生於不存在之目標: 不建立目標檔
+            let fp2 = path.join(fd, 'b.dat')
+            fs.createWriteStream = function(fpw, opt) {
+                let s = createWriteStream.call(this, fpw, opt)
+                let write = s.write.bind(s)
+                let n = 0
+                s.write = (...args) => {
+                    n++
+                    if (n === 4) {
+                        s.destroy(new Error('injected failure'))
+                    }
+                    return n < 4 ? write(...args) : false
+                }
+                return s
+            }
+            try {
+                await assert.rejects(wmt.writeTecplot(mkMne('n'), fp2))
+            }
+            finally {
+                fs.createWriteStream = createWriteStream
+            }
+            assert.deepStrictEqual(ls(fd), ['a.dat'])
+        })
+
+        it('after a failed write the same target can be written', async function() {
+            let fd = mkd()
+            let fp = path.join(fd, 'a.dat')
+            let bad = mkMne('n')
+            bad.eles[2].nodes = null
+            await assert.rejects(wmt.writeTecplot(bad, fp))
+            await wmt.writeTecplot(mkMne('n'), fp)
+            assert.strictEqual(rd(fp), expectSample('n'))
+            assert.deepStrictEqual(ls(fd), ['a.dat'])
+
+            //寫入(I/O)階段失敗(串流於第4行被銷毀)後亦可再寫同一目標: 先前之暫存檔已清除, 不影響下一次
+            let createWriteStream = fs.createWriteStream
+            fs.createWriteStream = function(fpw, opt) {
+                let s = createWriteStream.call(this, fpw, opt)
+                let write = s.write.bind(s)
+                let n = 0
+                s.write = (...args) => {
+                    n++
+                    if (n === 4) {
+                        s.destroy(new Error('injected failure'))
+                    }
+                    return n < 4 ? write(...args) : false
+                }
+                return s
+            }
+            try {
+                await assert.rejects(wmt.writeTecplot(mkMne('m'), fp), (err) => /injected failure/.test(String(err)))
+            }
+            finally {
+                fs.createWriteStream = createWriteStream
+            }
+            assert.strictEqual(rd(fp), expectSample('n'))
+            assert.deepStrictEqual(ls(fd), ['a.dat'])
+            await wmt.writeTecplot(mkMne('m'), fp)
+            assert.strictEqual(rd(fp), expectSample('m'))
+            assert.deepStrictEqual(ls(fd), ['a.dat'])
+        })
+
     })
 
 })
