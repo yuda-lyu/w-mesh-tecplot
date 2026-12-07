@@ -1,12 +1,13 @@
 {
   "name": "w-mesh-tecplot",
-  "version": "1.0.90",
+  "version": "1.0.91",
+  "description": "將六面體網格資料輸出為Tecplot ASCII檔之工具",
   "main": "dist/w-mesh-tecplot.umd.js",
   "dependencies": {
-    "wsemi": "^1.9.106"
+    "wsemi": "^1.9.107"
   },
   "devDependencies": {
-    "w-package-tools": "^1.1.36"
+    "w-package-tools": "^1.1.37"
   },
   "scripts": {
     "test": "mocha --parallel \"test/*.test.mjs\" --timeout 180000",
@@ -20,7 +21,11 @@
     "package",
     "tool",
     "tecplot",
-    "nodejs"
+    "nodejs",
+    "mesh",
+    "網格",
+    "tec360",
+    "png匯出"
   ],
   "author": "yuda-lyu(semisphere)",
   "license": "MIT"

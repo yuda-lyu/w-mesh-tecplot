@@ -8,8 +8,31 @@ A tool for Tecplot data.
 [![npm download](https://img.shields.io/npm/dm/w-mesh-tecplot.svg)](https://npmjs.org/package/w-mesh-tecplot) 
 [![jsdelivr download](https://img.shields.io/jsdelivr/npm/hm/w-mesh-tecplot.svg)](https://www.jsdelivr.com/package/npm/w-mesh-tecplot)
 
-## Documentation
-To view documentation or get support, visit [docs](https://yuda-lyu.github.io/w-mesh-tecplot/global.html).
+## 定位
+
+將六面體網格資料輸出為Tecplot ASCII檔之工具
+
+## 何時用 / 不適用
+
+- 適用:把自有之六面體網格(節點座標與 8 節點元素)寫成 Tecplot 之 ASCII 檔(`ET=brick`)
+- 適用:把柱狀(box)元素轉成節點與元素資料(`src/convertColumn.mjs`)
+- 適用:以已安裝之 Tecplot 360 批次將 `.lay` 匯出為 png(`src/execExportPng.mjs`,Windows)
+- 不適用:讀取 Tecplot 檔(`readTecplot` 尚未實作,一律 reject)
+- 不適用:未安裝 Tecplot 之環境要匯出圖檔
+- 不適用:VTK 格式之輸出,請用 w-mesh-vtk
+
+## API 一覽
+<!-- wpt:api:start files=WMeshTecplot.mjs,convertColumn.mjs,convertLay.mjs,execExportPng.mjs -->
+
+| 名稱 | 參數 | 說明 |
+| --- | --- | --- |
+| WMeshTecplot.readTecplot | fpDat, [name], [fpOut] | 讀取Tecplot的ASCII檔(尚待開發) |
+| WMeshTecplot.writeTecplot | mnes, fpOut, [opt] | 輸出數據至Tecplot檔案 |
+| convertColumn | eles | 將柱狀(box)元素陣列轉換為Tecplot brick所需之節點與元素資料 |
+| convertLay | fpInLay, fnInDat, type, fpOutLay | 由來源Tecplot的lay套用內建範本，另存為展示用lay |
+| execExportPng | fpLay, fpOut, [opt], [opt.head], [opt.fpExe], [opt.widthPic] | 呼叫Tecplot執行檔執行巨集(*.mcr)，將lay輸出(export)為png圖檔 |
+
+<!-- wpt:api:end -->
 
 ## Installation
 
@@ -72,6 +95,35 @@ await execExportPng('./ttt.lay', './out.png', { widthPic: 1000 })
   - The x64 `tec360.exe` needs the Visual C++ 2005 SP1 MFC runtime (manifest `Microsoft.VC80.MFC` 8.0.50727.4053). When it is missing the process cannot start and the promise rejects with a string starting with `spawn[UNKNOWN]:`.
   - The environment variable `TEC_360_2013R1` must be set to the Tecplot installation folder. When it is unset, or points to a folder without the font files, no png is produced and `batch.log` contains `Err: Cannot find font input file`.
 
+## 用法
+
+
+寫出單一元素之網格(匯出 png 見上方 Example for export png,須安裝 Tecplot):
+
+```js
+import fs from 'fs'
+import wmt from 'w-mesh-tecplot'
+
+async function test() {
+
+    //8個節點與1個六面體元素(節點編號由1起算)
+    let nodes = [
+        [0, 0, 0], [1, 0, 0], [1, 1, 0], [0, 1, 0],
+        [0, 0, 1], [1, 0, 1], [1, 1, 1], [0, 1, 1],
+    ].map(([x, y, z]) => ({ x, y, z, mat: 1 }))
+    let eles = [{ nodes: [1, 2, 3, 4, 5, 6, 7, 8] }]
+
+    fs.mkdirSync('./demo', { recursive: true })
+    await wmt.writeTecplot({ name: 'cube', nodes, eles }, './demo/mesh.dat')
+    console.log(fs.readFileSync('./demo/mesh.dat', 'utf8').split('\n').slice(0, 4).join('\n'))
+
+}
+test()
+    .catch((err) => {
+        console.log(err)
+    })
+```
+
 ## Breaking changes
 Valid input made of numbers is written byte for byte as before (the full sample mesh of 4021962 nodes and 667786 elements is checked against the Tecplot file written from it); numeric strings are now written as the numbers they denote (for example `' 12 '` as `12`). Invalid input that used to be written silently, to corrupt the file, or to fail half way is now rejected before any file is created.
 
@@ -86,3 +138,6 @@ Valid input made of numbers is written byte for byte as before (the full sample 
 * The `Promise` of `writeTecplot` still resolves `undefined`; I/O failures still reject with the error text of the file-system helpers.
 * `src/convertColumn.mjs` (not exported by the main entry): `eles` must be an array of objects whose `x`, `y`, `z`, `dx`, `dy`, `dz` are valid numbers (a missing key is no longer taken as `0`, `null` is no longer taken as `0`) and whose `mat`, `type` are valid numbers when given (missing is `0`); an invalid input throws `Error('invalid eles[i].x: must be a valid number')`. Numeric strings are converted before use: before, `x: '10'` with `dx: 1` gave the corner `xmax` as the string `'100.5'`; it now gives the number `10.5`. Valid numeric input gives the same result as before.
 * `src/convertLay.mjs` (not exported by the main entry), type `'slice'`: the output now keeps the indentation, the blank lines and the CRLF line ends of the template, as the types `'mesh'` and `'hole'` always did; before, the lines were trimmed and the blank lines dropped, so only the sliced values were right and the rest of the file lost its layout. Whether Tecplot accepted the old layout-less file could not be checked here (Tecplot is not available); the new output keeps the layout of the template.
+
+## Documentation
+To view documentation or get support, visit [docs](https://yuda-lyu.github.io/w-mesh-tecplot/global.html).
