@@ -20,7 +20,7 @@ let fpSlice = path.join(__dirname, '_tecplot_simple_slice.lay.tmp')
  * 視角設定(三軸範圍、旋轉原點、視角位置、角度、視距)由來源lay經parseViewData內部解析後，替換範本內對應佔位符；當type為'slice'時，另由parseSliceData就地移植切片起訖點座標與中間切片數，來源lay缺少者沿用範本預設。三種類型之輸出皆保留範本之縮排、空行與換行(CRLF)，只替換佔位符與切片數值。
  *
  * @param {String} fpInLay 輸入來源Tecplot的lay檔案位置字串，供內部解析視角與切片設定
- * @param {String} fnInDat 輸入資料集名稱字串，替換範本內{fn}佔位符
+ * @param {String} fnInDat 輸入資料集名稱字串，替換範本內{fn}佔位符，逐字寫出(含$&、$$等字樣者亦同)，須為非空字串，否則拋出錯誤
  * @param {String} type 輸入範本類型字串，可選'mesh'、'hole'、'slice'
  * @param {String} fpOutLay 輸入另存展示用lay之檔案位置字串
  * @example
@@ -29,6 +29,11 @@ let fpSlice = path.join(__dirname, '_tecplot_simple_slice.lay.tmp')
  *
  */
 let convertLay = (fpInLay, fnInDat, type, fpOutLay) => {
+
+    //check, 無效者先於讀寫即拋錯(原會把undefined、null等字樣寫入lay)
+    if (!isestr(fnInDat)) {
+        throw new Error('invalid fnInDat: must be a non-empty string')
+    }
 
     let c = ''
     if (type === 'mesh') {
@@ -50,7 +55,7 @@ let convertLay = (fpInLay, fnInDat, type, fpOutLay) => {
         fn: fnInDat,
     }
     each(kp, (v, k) => {
-        c = c.replaceAll(`{${k}}`, v)
+        c = c.replaceAll(`{${k}}`, () => v) //以函數給值, 免值內之$&、$$、$'、$`被當成替換樣式
     })
 
     //slice型: 由來源lay就地移植切片起訖點座標與中間切片數
@@ -62,7 +67,7 @@ let convertLay = (fpInLay, fnInDat, type, fpOutLay) => {
         let miss = []
         eachSliceValue(vs, (key, k, val) => {
             if (isestr(src[key])) {
-                vs[k] = vs[k].replace(/=[^\r\n]*/, `= ${src[key]}`) //保留範本縮排與換行, 只換等號後的值
+                vs[k] = vs[k].replace(/=[^\r\n]*/, () => `= ${src[key]}`) //保留範本縮排與換行, 只換等號後的值
             }
             else {
                 miss.push(key)

@@ -193,6 +193,32 @@ describe('convertLay', function() {
 
     })
 
+    describe('fnInDat', function() {
+
+        it('is written as it is, also when it contains the special patterns of String.replace', function() {
+            for (let type of ['mesh', 'hole', 'slice']) {
+                for (let fn of ['a$&b.dat', 'a$$b.dat', 'a$\'b.dat', 'a$`b.dat', '$1.dat', '{PSIANGLE}', 'abc.dat']) { //'abc.dat'為對照
+                    let fd = mkd()
+                    let fpIn = path.join(fd, 'in.lay')
+                    let fpOut = path.join(fd, 'out.lay')
+                    fs.writeFileSync(fpIn, fill(rdTmp(type), { ...KP, fn: 'in.dat' }), 'utf8')
+                    convertLay(fpIn, fn, type, fpOut)
+                    assert.strictEqual(fs.readFileSync(fpOut, 'utf8'), fill(rdTmp(type), { ...KP, fn }), `${type} ${fn}`)
+                }
+            }
+        })
+
+        it('not a non-empty string: throws before reading or writing anything', function() {
+            let fd = mkd()
+            let fpOut = path.join(fd, 'out.lay')
+            for (let v of [undefined, null, '', 5, {}, ['a']]) {
+                assert.throws(() => convertLay(path.join(fd, 'not-exist.lay'), v, 'mesh', fpOut), (err) => err instanceof Error && err.message === 'invalid fnInDat: must be a non-empty string')
+            }
+            assert.deepStrictEqual(fs.readdirSync(fd), [])
+        })
+
+    })
+
     describe('type', function() {
 
         it('an unknown type throws before writing anything', function() {

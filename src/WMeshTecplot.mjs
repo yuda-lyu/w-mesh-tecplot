@@ -11,7 +11,7 @@ import isarr from 'wsemi/src/isarr.mjs'
 import isenum from 'wsemi/src/isenum.mjs'
 import iseint from 'wsemi/src/iseint.mjs'
 import chkPath from 'wsemi/src/chkPath.mjs'
-import genID from 'wsemi/src/genID.mjs'
+import genTmpFilePath from 'wsemi/src/genTmpFilePath.mjs'
 import fsIsFolder from 'wsemi/src/fsIsFolder.mjs'
 import fsRenameFileSafe from 'wsemi/src/fsRenameFileSafe.mjs'
 import fsDeleteFileSafe from 'wsemi/src/fsDeleteFileSafe.mjs'
@@ -126,7 +126,7 @@ function chkMne(mne, i) {
  *
  * 輸入多個物件時，各物件依序寫成同一檔案內之各個ZONE。
  *
- * 整檔取代：先寫入同資料夾之暫存檔(檔名為「輸出檔名.隨機碼.tmp」)，完整寫完並關閉後才以rename取代輸出檔，寫入失敗(含寫入階段之同步例外)或取代失敗則結束串流並刪除暫存檔，輸出檔維持原狀(原有內容或不存在)，不截斷既有檔、不留半份檔案，且寫入串流必結束；故fpOut為連結(符號連結、junction)時無法取代，會reject
+ * 整檔取代：先寫入同資料夾之暫存檔(檔名以輸出檔名起首〔過長者截短〕，副檔名為.tmp)，完整寫完並關閉後才以rename取代輸出檔，寫入失敗(含寫入階段之同步例外)或取代失敗則結束串流並刪除暫存檔，輸出檔維持原狀(原有內容或不存在)，不截斷既有檔、不留半份檔案，且寫入串流必結束；故fpOut為連結(符號連結、junction)時無法取代，會reject
  *
  * 寫入(I/O)失敗時reject，其值為wsemi之fs系函數之錯誤說明字串(不帶輸入值)；檢測失敗時reject Error
  *
@@ -207,7 +207,8 @@ async function writeTecplot(mnes, fpOut, opt = {}) {
     let fpAbs = path.resolve(fpOut)
 
     //fpTmp, 與輸出檔同資料夾(同磁碟, rename才為原子取代)
-    let fpTmp = `${fpAbs}.${genID()}.tmp`
+    //檔名由genTmpFilePath截短前綴, 使輸出檔名接近單段上限(255)者亦寫得出; 不可改為「輸出檔名+隨機碼」相接(會超過上限)
+    let fpTmp = genTmpFilePath('tmp', { fd: path.dirname(fpAbs), prefix: `${path.basename(fpAbs)}.` })
 
     //fsBuildWriteStreamText
     let bdw = fsBuildWriteStreamText()

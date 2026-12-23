@@ -596,6 +596,33 @@ describe('write', function() {
             }
         })
 
+        it('a target name near the limit of one path segment (255) can be written: the temporary name is cut, not longer than the limit', async function() {
+            let createWriteStream = fs.createWriteStream
+            let names = ['a'.repeat(219 - 4) + '.dat', 'b'.repeat(255 - 4) + '.dat', '測'.repeat(83) + '.dat'] //末者共253個UTF-8位元組(多數檔案系統之上限以位元組計)
+            for (let name of [...names, 'c.dat']) { //'c'為對照: 短檔名
+                let fd = mkd()
+                let fp = path.join(fd, name)
+                let tmps = []
+                fs.createWriteStream = function(fpw, opt) {
+                    tmps.push(String(fpw))
+                    return createWriteStream.call(this, fpw, opt)
+                }
+                try {
+                    await wmt.writeTecplot(mkMne('n'), fp)
+                }
+                finally {
+                    fs.createWriteStream = createWriteStream
+                }
+                assert.strictEqual(rd(fp), expectSample('n'))
+                assert.deepStrictEqual(ls(fd), [name])
+                assert.strictEqual(tmps.length, 1)
+                let nameTmp = path.basename(tmps[0])
+                assert.strictEqual(path.dirname(tmps[0]), path.resolve(fd)) //同資料夾
+                assert.ok(Buffer.byteLength(nameTmp) <= 255, `${Buffer.byteLength(nameTmp)} bytes`)
+                assert.ok(nameTmp.startsWith(name.slice(0, 40)) && nameTmp.endsWith('.tmp'), nameTmp) //可辨識出自哪一輸出檔
+            }
+        })
+
         it('a target that cannot be replaced: rejects, keeps the old content, leaves no temporary file', async function() {
             if (process.platform !== 'win32') {
                 this.skip() //以不共用開檔(UV_FS_O_EXLOCK)使rename失敗, 僅Windows

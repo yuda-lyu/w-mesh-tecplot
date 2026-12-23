@@ -47,12 +47,12 @@
 
 ### R-WT-06 整檔取代:暫存檔 → 關閉 → 改名;失敗不截斷既有檔、不留半檔、串流必結束
 
-- 規則:寫入 `<fpOut 解析後>.<genID()>.tmp`(同資料夾,同磁碟),`bdw.end()` 之 Promise 與 `pm` 皆等完成(串流已 close)後才 `fsRenameFileSafe(tmp, 目標, { overwrite: true })`;寫入或改名失敗即 `fsDeleteFileSafe(tmp)` 後重拋(寫入失敗拋 wsemi 說明字串,改名失敗拋其 `error`),目標維持原狀。寫入階段(表頭與各 ZONE 之 `bdw.write`)以 try/catch 包住:同步例外(如串流已銷毀、存取子拋錯)亦先 `bdw.end()`、等 `pm` 與 `pmEnd`、刪暫存檔,再重拋;同步例外與 `pm` 之 reject 並存時優先拋同步例外。暫存與取代用**同一解析後路徑**(`..`)。目標為連結(符號連結、junction)時 `fsRenameFileSafe` 拒收,故 reject(舊版穿過連結寫入)。多個 mne 寫入同一檔之各個 ZONE,故只有一個暫存檔。成功值為 `undefined`(同舊版)。
+- 規則:寫入與輸出檔同資料夾(同磁碟)之暫存檔,檔名由 wsemi `genTmpFilePath('tmp', { fd, prefix: '<輸出檔名>.' })` 產生(前綴超過 150 個 UTF-8 位元組即截短,故輸出檔名達 255 字元亦寫得出;2026-12-24 前為「輸出檔名＋隨機碼」相接,219 字元起即開檔失敗),`bdw.end()` 之 Promise 與 `pm` 皆等完成(串流已 close)後才 `fsRenameFileSafe(tmp, 目標, { overwrite: true })`;寫入或改名失敗即 `fsDeleteFileSafe(tmp)` 後重拋(寫入失敗拋 wsemi 說明字串,改名失敗拋其 `error`),目標維持原狀。寫入階段(表頭與各 ZONE 之 `bdw.write`)以 try/catch 包住:同步例外(如串流已銷毀、存取子拋錯)亦先 `bdw.end()`、等 `pm` 與 `pmEnd`、刪暫存檔,再重拋;同步例外與 `pm` 之 reject 並存時優先拋同步例外。暫存與取代用**同一解析後路徑**(`..`)。目標為連結(符號連結、junction)時 `fsRenameFileSafe` 拒收,故 reject(舊版穿過連結寫入)。多個 mne 寫入同一檔之各個 ZONE,故只有一個暫存檔。成功值為 `undefined`(同舊版)。
 - 殘餘:暫存檔刪除失敗(占用)時殘留不另報;同一目標之並行寫入未處理(後完成者取代先完成者,與舊版「互相截斷」相比無半檔);串流寫入未做背壓(`fsBuildWriteStreamText` 之既有行為;全樣本寫出時行程 RSS 約 1.5 GB,但該量含已解析之網格〔堆積約 1 GB〕,未單獨量測寫出本身之增量,故不能據此斷言背壓之成本)。
 - 盤點:`rg -n "fpTmp|fsRenameFileSafe|fsDeleteFileSafe|await pm" src/WMeshTecplot.mjs`
 - 站點全集:暫存路徑 1、串流建立 1、等待 `pm`/`pmEnd` 2、失敗刪除 2、改名 1——已套。
 - 狀態:已套。
-- 測試:`test/write.test.mjs`〈writing is all-or-nothing〉10 案(第 2 個 zone 無效不截斷、無串流殘留〔斷言 `createWriteStream` 0 次〕、寫入階段同步拋錯〔串流已結束、暫存檔已刪、舊檔不變〕、只讀一次、成功只留目標、獨占鎖目標〔僅 Windows;探測只改名一次,未被擋則改回並略過〕、close 先於 rename、junction、串流中途注入失敗〔斷言 reject 原因〕、失敗〔驗證失敗與 I/O 失敗各一〕後可再寫同目標且位元組等於預期)。
+- 測試:`test/write.test.mjs`〈writing is all-or-nothing〉11 案(長檔名〔219、255 字元、中文 253 位元組〕寫得出且暫存檔名不超過 255 位元組、第 2 個 zone 無效不截斷、無串流殘留〔斷言 `createWriteStream` 0 次〕、寫入階段同步拋錯〔串流已結束、暫存檔已刪、舊檔不變〕、只讀一次、成功只留目標、獨占鎖目標〔僅 Windows;探測只改名一次,未被擋則改回並略過〕、close 先於 rename、junction、串流中途注入失敗〔斷言 reject 原因〕、失敗〔驗證失敗與 I/O 失敗各一〕後可再寫同目標且位元組等於預期)。
 
 ### R-WT-07 readTecplot 空殼:明確 reject
 
@@ -77,14 +77,14 @@
 - 規則:slice 型逐行處理範本用 `split(c, '\n')`(wsemi),**不用 `sep`**(`sep` 會 trim 各行並剔除空行,輸出失去縮排、空行且 CRLF 變 LF,與 `:64` 註解「保留範本縮排與換行」相反);以 `/=[^\r\n]*/` 只換等號後之值,`join('\n')` 原樣接回。mesh、hole 型不經此段,本就逐位保留。`parseSliceData`、`parseViewData` 解析**來源 lay** 仍用 `sep`(逐行 trim 供鍵值比對,不寫出)。
 - 盤點:`rg -n "sep\(|split\(" src/convertLay.mjs src/parseSliceData.mjs src/parseViewData.mjs`;`convertLay.mjs` 內 `sep` 0 處、`split` 1 處。
 - 未驗證:Tecplot 是否接受舊版失去縮排之 slice lay(盤查 U3,本機無 Tecplot);新版輸出之版面與範本一致。
-- 已知落差(未改,不在本輪範圍):`type` 無效時之訊息 `invalid type[<值>]` 回顯輸入值(K9),為既有訊息;測試只斷言以 `invalid type` 起首,不釘住回顯格式,日後改為 `invalid type: must be one of …` 時測試不必改。另 MT5(`replaceAll`/`replace` 以字串作替換,值內含 `$&`、`$'` 時被展開)未處理,見下〈盤查報告〉節。
+- 已知落差(未改,不在本輪範圍):`type` 無效時之訊息 `invalid type[<值>]` 回顯輸入值(K9),為既有訊息;測試只斷言以 `invalid type` 起首,不釘住回顯格式,日後改為 `invalid type: must be one of …` 時測試不必改。替換一律以**函數**給值(`replaceAll(k, () => v)`、`replace(re, () => …)`),值內之 `$&`、`$$`、`$'` 等照原樣寫出;`fnInDat` 須為非空字串,否則先於讀寫拋 `invalid fnInDat: must be a non-empty string`(MT5,2026-12-24)。
 - 狀態:已套。
-- 測試:`test/unit-convertLay.test.mjs`(輸出等於來源 lay〔範本填入 19 鍵與 fn、改切片數值〕逐位相同、改動行保留縮排與 CRLF、來源無切片區段時範本預設原樣並提醒、mesh/hole 逐位、未知 type)。
+- 測試:`test/unit-convertLay.test.mjs`(輸出等於來源 lay〔範本填入 19 鍵與 fn、改切片數值〕逐位相同、改動行保留縮排與 CRLF、來源無切片區段時範本預設原樣並提醒、mesh/hole 逐位、未知 type、`fnInDat` 含替換樣式者逐字寫出〔三種 type 各 7 值〕與無效值)。
 
 ### 盤查報告 w-mesh-tecplot 站(MT1~MT11)之處置
 
 - MT6 = M4① → R-COL-01;M4② → R-WT-01、R-WT-06;M4③ → R-LAY-01;§2 三點 → R-WT-02、R-WT-04、R-WT-07。
-- **本輪未處理(不在任務書範圍)**:MT1(`parseViewData` 之 `isnum`→`isenum`)、MT2~MT4(`execExportPng` 之 `widthPic`、`head`、`fpExe`、`fpLay` 入口)、MT5(`convertLay` 之 `replaceAll` 解讀值內 `$`、`undefined` 寫成字面)、MT7(低,`execExportPng` 之 `split`＋`trim`)。MT8~MT11 盤查已判保留(D 類,R-EXPNG-01)。
+- **本輪未處理(不在任務書範圍)**:MT1(`parseViewData` 之 `isnum`→`isenum`)、MT2~MT4(`execExportPng` 之 `widthPic`、`head`、`fpExe`、`fpLay` 入口)、MT7(低,`execExportPng` 之 `split`＋`trim`)。MT8~MT11 盤查已判保留(D 類,R-EXPNG-01)。
 
 ## execExportPng(Gitea #148)
 
