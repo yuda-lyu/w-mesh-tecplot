@@ -10,7 +10,7 @@
 
 - 規則:`writeTecplot` 依序檢測 `mnes`(既有訊息)、`fpOut`、各 mne(`chkMne`:name→nodes→eles→節點內容→元素內容),**全部**通過後才建立暫存檔;任一無效即 `throw Error`(async 函數即 reject),不建立任何寫入串流、不動既有輸出檔、資料夾內不多出任何檔。訊息只帶參數名、索引與種類,不回顯輸入值(K9);三則既有訊息 `mnes is not an effective object or array`、`nodes is not an effective array`、`eles is not an effective array` 與 `invalid name` 維持原文(此四則不帶索引、不符 V19 `invalid <name>: must be <kind>` 格式,係為保持既有訊息而不改;是否改為 V19 形式待主控裁示,見 state.md〈四〉)。多筆時第 i 個 mne 無效,前面各 mne 不得已寫出;兩者(fpOut 與 mne)皆無效時回 fpOut 之訊息。每個 mne 之 `name`、`nodes`、`eles` 只讀取一次(K4:`chkMne` 回傳檢測過之值,寫出階段重用同一份,不再讀)。
 - 盤點:`rg -n "chkMne|chkPath|bdw.create|new Error" src/WMeshTecplot.mjs`;判準:`bdw.create(` 只出現 1 處且位於所有 `chkMne`、`chkPath` 呼叫之後。
-- 站點全集:`bdw.create` 1 處(已套 1/1,位於檢測之後);`throw new Error` 於 `chkMne` 內 8 處(name 2、nodes 1、eles 1、x/y/z 1、mat/type 1、ele.nodes 陣列 1、ele.nodes 編號 1,各 1 站)與 `writeTecplot` 內 3 處(mnes、fpOut 訊息、fpOut 資料夾),皆於開檔前。
+- 站點全集:`bdw.create` 1 處(已套 1/1,位於檢測之後);`throw new Error` 於 `chkMne` 內 8 處(name 2、nodes 1、eles 1、x/y/z 1、mat/type 1、ele.nodes 陣列 1、ele.nodes 編號 1,各 1 站)與 `writeTecplot` 內 4 處(mnes、fpOut 訊息、fpOut 資料夾、fpOut 之 Windows 名稱),皆於開檔前。
 - 狀態:已套。
 - 測試:`test/write.test.mjs`〈invalid …〉各群之 `wantReject`(斷言 reject 為 Error 且訊息全文、`fs.createWriteStream` 呼叫 0 次、既有檔內容不變、資料夾無他檔);〈fpOut〉之檢測順序案(fpOut 與 mne 皆無效回 fpOut 訊息);〈writing is all-or-nothing〉之「只讀一次」案(以 getter 計 name、nodes、eles 各被讀 1 次且輸出等於預期)。
 
@@ -41,13 +41,20 @@
 
 ### R-WT-05 fpOut
 
-- 規則:`chkPath(fpOut, 'fpOut', { nonBlank: true })`(非字串、空字串、純空白、含 NUL 皆無效,訊息為 wsemi 之 V19 原文);再拒收以 `/` 或 `\` 結尾者與既存資料夾(`invalid fpOut: must be a file path`)。受保護路徑全集(磁碟根、UNC 分享根、裝置路徑)屬 wsemi 內部判定,由 `fsBuildWriteStreamText` 與 `fsRenameFileSafe` 拒收(以 reject 字串回報),本套件不自寫。
+- 規則:`chkPath(fpOut, 'fpOut', { nonBlank: true })`(非字串、空字串、純空白、含 NUL 皆無效,訊息為 wsemi 之 V19 原文);再拒收以 `/` 或 `\` 結尾者與既存資料夾(`invalid fpOut: must be a file path`)。受保護路徑全集(磁碟根、UNC 分享根、裝置路徑)屬 wsemi 內部判定,由 `fsBuildWriteStreamText` 與 `fsRenameFileSafe` 拒收(以 reject 字串回報),本套件不自寫。Windows 上路徑任一段名稱以點或半形空白結尾、或為不帶副檔名之保留名(`nul`、`con` 等)者見 R-WT-09。
 - 盤點:`rg -n "chkPath|fsIsFolder" src/WMeshTecplot.mjs`;站點 2。狀態:已套。
-- 測試:`test/write.test.mjs`〈fpOut〉3 案(7 種無效值、5 種資料夾與尾分隔形、檢測順序)。
+- 測試:`test/write.test.mjs`〈fpOut〉5 案(7 種無效值、5 種資料夾與尾分隔形、檢測順序,及 R-WT-09 之 2 案)。
+
+### R-WT-09 輸出檔名不為 Windows 所接受者,先於任何副作用拒絕
+
+- 規則:`src/chkOutName.mjs` 之 `chkOutName(絕對路徑)` 回傳說明字串(`invalid fpOut: must not contain a name that is reserved on Windows or ends with a dot or space`)或空字串;`writeTecplot` 於 `fpOut` 檢測內(各 mne 之前、暫存檔之前)、`execExportPng` 於執行 Tecplot 之前呼叫,非空即 `throw new Error`。既存之此類舊檔(舊版寫出)不得被刪除或改動。非 Windows 不拒任何名稱。
+- 判準須與實際取代輸出檔之 wsemi 寫檔函數(1.9.128 起)相同,不得多拒寫得出之名稱(`nul.txt`、`con.dat`):`isFileName` 之 `win32Strict` 另拒此類,不可用;亦不自寫名稱清單。wsemi 未公開該判定,故以同一判定之 `fsRenameFileCore` 給「任何查詢皆不存在」之替代 `fs` 取得其依字面之拒收訊息,不碰磁碟(`fsRenameFile` 之 `fs` 固定為 Node 內建,給了替代者亦不用);wsemi 若公開該判定即改用(回饋 #8)。
+- 盤點:`rg -n "chkOutName\(" src` 應 3 處(定義 1、呼叫 2);呼叫站點為 `WMeshTecplot.mjs`、`execExportPng.mjs` 各 1,已套 2/2。
+- 測試:`test/write.test.mjs`〈fpOut〉之「on Windows, a name in the path …」(6 種名稱、舊檔不變、未開任何串流、先於各 mne)與「a name is rejected only when the file functions of wsemi reject it …」(11 種名稱與 `fsWriteText` 逐一對照);`test/api-execExportPng.test.mjs` 之「Windows上fpOut之任一層名稱…」(Tecplot 未執行、舊檔不動)與「保留名帶副檔名(nul.png)…」。
 
 ### R-WT-06 整檔取代:暫存檔 → 關閉 → 改名;失敗不截斷既有檔、不留半檔、串流必結束
 
-- 規則:寫入與輸出檔同資料夾(同磁碟)之暫存檔,檔名由 wsemi `genTmpFilePath('tmp', { fd, prefix: '<輸出檔名>.' })` 產生(前綴超過 150 個 UTF-8 位元組即截短,故輸出檔名達 255 字元亦寫得出;2026-12-24 前為「輸出檔名＋隨機碼」相接,219 字元起即開檔失敗),`bdw.end()` 之 Promise 與 `pm` 皆等完成(串流已 close)後才 `fsRenameFileSafe(tmp, 目標, { overwrite: true })`;寫入或改名失敗即 `fsDeleteFileSafe(tmp)` 後重拋(寫入失敗拋 wsemi 說明字串,改名失敗拋其 `error`),目標維持原狀。寫入階段(表頭與各 ZONE 之 `bdw.write`)以 try/catch 包住:同步例外(如串流已銷毀、存取子拋錯)亦先 `bdw.end()`、等 `pm` 與 `pmEnd`、刪暫存檔,再重拋;同步例外與 `pm` 之 reject 並存時優先拋同步例外。暫存與取代用**同一解析後路徑**(`..`)。目標為連結(符號連結、junction)時 `fsRenameFileSafe` 拒收,故 reject(舊版穿過連結寫入)。多個 mne 寫入同一檔之各個 ZONE,故只有一個暫存檔。成功值為 `undefined`(同舊版)。
+- 規則:寫入與輸出檔同資料夾(同磁碟)之暫存檔,檔名由 wsemi `genTmpFilePath('tmp', { fd, prefix: '<輸出檔名>.' })` 產生(前綴超過 150 個 UTF-8 位元組即截短,故輸出檔名達 255 字元亦寫得出;2026-12-24 前為「輸出檔名＋隨機碼」相接,219 字元起即開檔失敗),`bdw.end()` 之 Promise 與 `pm` 皆等完成(串流已 close)後才 `fsRenameFileSafe(tmp, 目標, { overwrite: true })`;寫入或改名失敗即 `fsDeleteFileSafe(tmp)` 後重拋(寫入失敗拋 `pm` 之 reject 值,改名失敗拋其 `error`;wsemi 1.9.128 起兩者除引數無效外皆為 Error,系統錯誤與狀態不合者帶 `code`,訊息不變,不帶輸入值),目標維持原狀。寫入階段(表頭與各 ZONE 之 `bdw.write`)以 try/catch 包住:同步例外(如串流已銷毀、存取子拋錯)亦先 `bdw.end()`、等 `pm` 與 `pmEnd`、刪暫存檔,再重拋;同步例外與 `pm` 之 reject 並存時優先拋同步例外。暫存與取代用**同一解析後路徑**(`..`)。目標為連結(符號連結、junction)時 `fsRenameFileSafe` 拒收,故 reject(舊版穿過連結寫入)。多個 mne 寫入同一檔之各個 ZONE,故只有一個暫存檔。成功值為 `undefined`(同舊版)。
 - 殘餘:暫存檔刪除失敗(占用)時殘留不另報;同一目標之並行寫入未處理(後完成者取代先完成者,與舊版「互相截斷」相比無半檔);串流寫入未做背壓(`fsBuildWriteStreamText` 之既有行為;全樣本寫出時行程 RSS 約 1.5 GB,但該量含已解析之網格〔堆積約 1 GB〕,未單獨量測寫出本身之增量,故不能據此斷言背壓之成本)。
 - 盤點:`rg -n "fpTmp|fsRenameFileSafe|fsDeleteFileSafe|await pm" src/WMeshTecplot.mjs`
 - 站點全集:暫存路徑 1、串流建立 1、等待 `pm`/`pmEnd` 2、失敗刪除 2、改名 1——已套。
@@ -96,14 +103,14 @@
   1. 以 wsemi `fsCopyFile` 複製到 fpOut 同資料夾之暫存複本 `_tecplot_out_<id>.png`(上層資料夾不存在時由 `fsCopyFile` 建立,維持「上層資料夾自動建立」);失敗即 throw、清除可能之殘檔,舊 fpOut 不動。
   2. fpOut 為檔案則 `fsDeleteFile`(覆寫);失敗即 throw、清除暫存複本,舊 fpOut 不動。
   3. 同資料夾內 `fsRenameFile` 暫存複本 → fpOut;失敗即 throw:**舊檔已於步驟 2 刪除者保留暫存複本(新圖)並把其路徑寫入訊息(`the exported png is kept at [<路徑>]`,置於訊息末)**;舊檔未被刪者(fpOut 不存在、為資料夾等)清除暫存複本。
-  步驟 2 之「fpOut 是否為檔案」以 `isFileSafe` 判斷:判斷所用之狀態查詢拋錯(例如他行程於前後兩次查詢之間移走檔案、或 `lstat` 回報不存在以外之錯誤而 `stat` 可取得)時視為非檔案,不外拋(否則錯誤無前綴且暫存複本殘留)。wsemi `fsIsFile` 之內部實作隨版本而異(1.9.85 先 `stat` 再 `lstat`;1.9.86 起依 R-FS-ENTRY-01 只以 `lstat` 判定,ENOENT 回 false 不拋),**本規則之保證不依賴它用哪種查詢、查幾次**:他行程於步驟 2 之判斷前後移走或換掉 fpOut,結果必為新圖就位,或以搬移前綴 throw 且暫存複本不殘留(舊檔已於步驟 2 刪除而步驟 3 失敗者,依上列保留暫存複本),不得外洩無前綴之原始錯誤。暫存複本應清除而清除失敗(`rmCopy` 取得 `fsDeleteFile` 之 error)時,於訊息末寫明 `; the temporary copy [<路徑>] could not be removed: <原因>`。
+  步驟 2 之「fpOut 是否為檔案」以 `isFileSafe` 判斷:判斷所用之狀態查詢拋錯(例如他行程於前後兩次查詢之間移走檔案、或 `lstat` 回報不存在以外之錯誤而 `stat` 可取得)時視為非檔案,不外拋(否則錯誤無前綴且暫存複本殘留)。wsemi `fsIsFile` 之內部實作隨版本而異(1.9.85 先 `stat` 再 `lstat`;1.9.86 起依 R-FS-ENTRY-01 只以 `lstat` 判定,ENOENT 回 false 不拋),**本規則之保證不依賴它用哪種查詢、查幾次**:他行程於步驟 2 之判斷前後移走或換掉 fpOut,結果必為新圖就位,或以搬移前綴 throw 且暫存複本不殘留(舊檔已於步驟 2 刪除而步驟 3 失敗者,依上列保留暫存複本),不得外洩無前綴之原始錯誤。暫存複本應清除而清除失敗(`rmCopy` 取得 `fsDeleteFile` 之 error)時,於訊息末寫明 `; the temporary copy [<路徑>] could not be removed: <原因>`。各步與清除之 `<原因>` 一律以 wsemi `getErrorMessage(error)` 取文字(wsemi 以字串或 Error 回報),不直接相接(會多出 `Error: `);盤點:`rg -n "\.error\}" src/execExportPng.mjs` 須 0 筆,`rg -c "getErrorMessage\(" src/execExportPng.mjs` 為 5 處。
   所有分支之訊息皆以 `can not move exported png to fpOut[` 開頭。Tecplot 巨集內之匯出路徑維持 cwd 下之暫存 png(fpOut 資料夾可能含非 ASCII 字元,Tecplot 2013 之處理本機無法驗證,不改)。暫存複本之名與 cwd 暫存 png(`_tecplot_pic_`)不同前綴,使 fpOut 位於 cwd 時兩者不相撞。
 - 路徑:`fpLay` 與 `fpOut` 於第一次 `await` 前即以 `path.resolve` 固定為絕對路徑(`fpOutAbs`;訊息仍顯示呼叫端給定之字串),`await` 期間 cwd 被改動不得使覆寫(含刪舊檔)落在別的資料夾;`fpOut` 非字串者不 resolve,`moveToOut` 回 `…: fpOut must be a non-empty string` 而 throw。
 - 盤點:`rg -n "fsCopyFile\(|fsRenameFile\(|fsDeleteFile\(|path.resolve\(" src/execExportPng.mjs`
 - 站點全集:`src/execExportPng.mjs` 之 `moveToOut`:複製 1 處、刪舊檔 1 處、改名 1 處(皆用 `fpOutAbs`)——已套 3/3;`moveToOut` 內另有 3 處 `fsDeleteFile(fpCopy)` 為暫存複本之清除(步驟 1 失敗、步驟 2 失敗、步驟 3 失敗且舊檔未刪);`execExportPng` 之 `finally` 內 2 處為 cwd 暫存之清除(見 R-EXPNG-03)。
 - 狀態:已套。
 - 未涵蓋(依 wsemi 原始碼推演,未測;本機無建立符號連結之權限,實測 `symlink` 回 EPERM):`fpOut` 為符號連結——指向既有檔者 `fsIsFile` 判為非檔案,步驟 3 因目的已存在而 throw(不覆寫連結目標);懸空連結於 wsemi 1.9.85 由底層 rename 取代連結本身,**1.9.86 起 `fsRenameFile` 之目的存在判定改以 `lstat`(R-FS-ENTRY-01:連結本身即為項目),懸空連結亦視為已存在,步驟 3 throw(連結不動、暫存複本清除)**;FIFO/socket 等特殊檔被 `fsIsFile` 判為檔案而會被覆寫(Windows 上無此類檔,不處理)。真實跨磁碟(本 VM 僅單一磁碟)以模擬 `renameSync` 僅同資料夾可用(EXDEV)驗證。
-- 測試(`test/api-execExportPng.test.mjs`):「fpOut不存在時產出png(行為不變)」「fpOut已存在時覆寫為新產出之png(同寬但lay內容改變)」「…(不同寬)」「fpLay與fpOut為相對路徑時…cwd改變不影響覆寫之目的檔」「產出之png無法移至fpOut時throw並清暫存(fpOut為資料夾)」「舊fpOut被其他程式鎖住無法覆寫時throw並清暫存且舊檔內容不變」(步驟 2,真實鎖檔)「步驟1複製失敗(含複製到一半留下殘檔)時throw…」「fpOut之上層路徑為檔案而無法複製時throw」「步驟3改名失敗而舊檔已刪時,保留暫存複本…」「步驟3改名失敗而無舊檔被刪時…不保留暫存複本」「步驟2判斷fpOut是否為檔案之狀態查詢後, fpOut被他行程移走(真實移除)…」「步驟2判斷fpOut為檔案後、刪除前舊檔被他行程移走(真實移除)…」「步驟1複製後、步驟2判斷前fpOut被他行程換成資料夾(真實操作)…」「步驟2判斷fpOut是否為檔案時狀態查詢拋ENOENT以外之錯誤(lstat回EPERM而stat可取得)…」(以上 4 案取代原「lstat拋ENOENT」謊報案,見 R-EXPNG-05 競爭之模擬)「暫存複本無法清除時, 訊息寫明其路徑與原因」「fpOut與cwd不同磁碟時(模擬renameSync僅同資料夾可用)仍可覆寫fpOut」;真機同名 2 案。
+- 測試(`test/api-execExportPng.test.mjs`):「fpOut不存在時產出png(行為不變)」「fpOut已存在時覆寫為新產出之png(同寬但lay內容改變)」「…(不同寬)」「fpLay與fpOut為相對路徑時…cwd改變不影響覆寫之目的檔」「產出之png無法移至fpOut時throw並清暫存(fpOut為資料夾)」「舊fpOut被其他程式鎖住無法覆寫時throw並清暫存且舊檔內容不變」(步驟 2,真實鎖檔)「步驟1複製失敗(含複製到一半留下殘檔)時throw…」「fpOut之上層路徑為檔案而無法複製時throw」「Windows上fpOut之任一層名稱以點或空白結尾、或為保留名時, 於執行Tecplot與刪除舊檔之前throw…」「保留名帶副檔名(nul.png)之fpOut照常產出」(R-WT-09)「步驟3改名失敗而舊檔已刪時,保留暫存複本…」「步驟3改名失敗而無舊檔被刪時…不保留暫存複本」「步驟2判斷fpOut是否為檔案之狀態查詢後, fpOut被他行程移走(真實移除)…」「步驟2判斷fpOut為檔案後、刪除前舊檔被他行程移走(真實移除)…」「步驟1複製後、步驟2判斷前fpOut被他行程換成資料夾(真實操作)…」「步驟2判斷fpOut是否為檔案時狀態查詢拋ENOENT以外之錯誤(lstat回EPERM而stat可取得)…」(以上 4 案取代原「lstat拋ENOENT」謊報案,見 R-EXPNG-05 競爭之模擬)「暫存複本無法清除時, 訊息寫明其路徑與原因」「fpOut與cwd不同磁碟時(模擬renameSync僅同資料夾可用)仍可覆寫fpOut」;真機同名 2 案。
 
 ### R-EXPNG-02 失敗訊息之前綴契約
 

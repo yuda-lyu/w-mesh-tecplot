@@ -20,11 +20,12 @@ let fdBase = path.resolve('./test/_tmp/api-execExportPng')
 let pngWidth = (fp) => fs.readFileSync(fp).readUInt32BE(16) //IHDR之寬
 let pngHeight = (fp) => fs.readFileSync(fp).readUInt32BE(20) //IHDR之高(替身以lay檔案位元組數填入, 可區分lay內容不同之輸出)
 
-//驗證錯誤為Error且訊息以指定前綴開頭
+//驗證錯誤為Error且訊息以指定前綴開頭, 其內之原因只為wsemi之訊息文字(不論其以字串或Error回報, 不夾帶Error轉字串之「Error: 」)
 let isErrWithPrefix = (prefix) => {
     return (err) => {
         assert.strict.equal(err instanceof Error, true)
         assert.strict.equal(err.message.startsWith(prefix), true, `message[${err.message}]`)
+        assert.strict.equal(err.message.includes('Error: '), false, `message[${err.message}]`)
         return true
     }
 }
@@ -248,7 +249,11 @@ describe('execExportPng', function() {
                 fs.mkdirSync(fpOut)
                 await assert.rejects(
                     execExportPng(fpLay, fpOut, { fpExe, widthPic: 200 }),
-                    isErrWithPrefix('can not move exported png to fpOut[') //spec S2; 修前: 回報成功
+                    (err) => {
+                        isErrWithPrefix('can not move exported png to fpOut[')(err) //spec S2; 修前: 回報成功
+                        assert.strict.equal(err.message, `can not move exported png to fpOut[${fpOut}]: invalid fpNew: must not already exist`)
+                        return true
+                    }
                 )
                 assert.strict.equal(fs.statSync(fpOut).isDirectory(), true) //資料夾未被動到
                 assert.strict.deepEqual(listTemp(fdRun), []) //spec S2, S4: 暫存已清
@@ -333,7 +338,7 @@ describe('execExportPng', function() {
                     execExportPng(fpLay, fpOut, { fpExe, widthPic: 300 }),
                     (err) => {
                         isErrWithPrefix('can not move exported png to fpOut[')(err) //裁定1: 複製失敗即throw
-                        assert.strict.equal(err.message.indexOf('can not copy exported png to') > 0, true)
+                        assert.strict.match(err.message, /: can not copy exported png to \[[^\]]+\]: operation failed \(code EIO\)$/)
                         return true
                     }
                 )
@@ -349,6 +354,46 @@ describe('execExportPng', function() {
                 if (restoreFs) {
                     restoreFs()
                 }
+                restore()
+            }
+        })
+
+        it('Windows上fpOut之任一層名稱以點或空白結尾、或為保留名時, 於執行Tecplot與刪除舊檔之前throw, 既存之此類舊檔不動', async function() {
+            let restore = setEnv({ FAKE_TEC_MODE: 'png' })
+            let fpOld = `${fdRun}${path.sep}odd.`
+            try {
+                fs.writeFileSync(fpOld, 'old', 'utf8') //Node可寫出此類名稱, 為舊版所留之檔
+                let before = fs.readdirSync(fdRun)
+                for (let name of ['odd.', 'odd ', 'nul', 'COM1', 'sub.\\a.png', 'nul/a.png']) {
+                    await assert.rejects(
+                        execExportPng(fpLay, `${fdRun}${path.sep}${name}`, { fpExe, widthPic: 200 }),
+                        (err) => {
+                            isErrWithPrefix('invalid fpOut: ')(err)
+                            assert.strict.equal(err.message, 'invalid fpOut: must not contain a name that is reserved on Windows or ends with a dot or space', name)
+                            return true
+                        }
+                    )
+                }
+                assert.strict.deepEqual(fs.readdirSync(fdRun), before) //無batch.log: Tecplot未執行; 無暫存複本
+                assert.strict.equal(fs.readFileSync(fpOld, 'utf8'), 'old')
+            }
+            finally {
+                if (fs.existsSync(fpOld)) {
+                    fs.unlinkSync(fpOld) //rmSync不保證刪得掉尾端為點之名稱
+                }
+                restore()
+            }
+        })
+
+        it('保留名帶副檔名(nul.png)之fpOut照常產出', async function() {
+            let restore = setEnv({ FAKE_TEC_MODE: 'png' })
+            try {
+                let fpOut = path.join(fdRun, 'nul.png')
+                await execExportPng(fpLay, fpOut, { fpExe, widthPic: 200 })
+                assert.strict.equal(pngWidth(fpOut), 200)
+                assert.strict.deepEqual(listTemp(fdRun), [])
+            }
+            finally {
                 restore()
             }
         })
@@ -389,7 +434,7 @@ describe('execExportPng', function() {
                 let hits = restoreFs.hits
                 restoreFs()
                 restoreFs = null
-                let m = msg.match(/the exported png is kept at \[(.+)\]$/) //裁定1: 路徑寫入訊息
+                let m = msg.match(/\]: operation failed \(code EIO\); the old file has been deleted, the exported png is kept at \[(.+)\]$/) //裁定1: 路徑寫入訊息
                 assert.strict.notEqual(m, null, `message[${msg}]`)
                 let fpKept = m[1]
                 assert.strict.equal(hits.length, 1) //注入確實命中一次: 來源為保留之暫存複本、目的為fpOut
@@ -572,7 +617,7 @@ describe('execExportPng', function() {
                 restoreCopy = null
                 restoreUnlink()
                 restoreUnlink = null
-                let m = msg.match(/the temporary copy \[(.+)\] could not be removed: /)
+                let m = msg.match(/the temporary copy \[(.+)\] could not be removed: operation failed \(code EIO\)$/)
                 assert.strict.notEqual(m, null, `message[${msg}]`)
                 assert.strict.equal(fs.existsSync(m[1]), true) //訊息所指之殘留確實存在
                 assert.strict.deepEqual(listTemp(fdRun), [path.basename(m[1])]) //cwd暫存已清, 只剩該殘留

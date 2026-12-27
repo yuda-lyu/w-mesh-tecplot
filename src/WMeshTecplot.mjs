@@ -16,6 +16,7 @@ import fsIsFolder from 'wsemi/src/fsIsFolder.mjs'
 import fsRenameFileSafe from 'wsemi/src/fsRenameFileSafe.mjs'
 import fsDeleteFileSafe from 'wsemi/src/fsDeleteFileSafe.mjs'
 import fsBuildWriteStreamText from 'wsemi/src/fsBuildWriteStreamText.mjs'
+import chkOutName from './chkOutName.mjs'
 
 
 //每個元素(brick)使用之節點數, ZONE列之ET=brick為8節點
@@ -117,7 +118,7 @@ function chkMne(mne, i) {
  *
  * 全部檢測(含輸出檔案路徑與各mne之name、nodes、eles內容)先於開檔，無效即throw Error(reject)，不建立任何檔案、不動既有輸出檔，錯誤訊息只帶參數名、索引與種類，不回顯輸入值；檢測順序為(1)mnes形狀、(2)fpOut、(3)起各mne依序，故fpOut與mne皆無效時回fpOut之訊息；各mne之name、nodes、eles只讀取一次，寫出用的即為檢測過之值：
  * (1)mnes須為有效物件或陣列，訊息'mnes is not an effective object or array'
- * (2)fpOut須為非空且非純空白字串、不含NUL，不得為既存資料夾或以'/'、'\'結尾，訊息'invalid fpOut: must be a non-empty string'、'invalid fpOut: must be a non-blank string'、'invalid fpOut: must not contain a NUL character'、'invalid fpOut: must be a file path'
+ * (2)fpOut須為非空且非純空白字串、不含NUL，不得為既存資料夾或以'/'、'\'結尾，訊息'invalid fpOut: must be a non-empty string'、'invalid fpOut: must be a non-blank string'、'invalid fpOut: must not contain a NUL character'、'invalid fpOut: must be a file path'；Windows上路徑之任一段名稱不得以點或半形空白結尾，亦不得為不帶副檔名之保留名(如nul、con；nul.txt可用)，訊息'invalid fpOut: must not contain a name that is reserved on Windows or ends with a dot or space'
  * (3)各mne之name須為有效字串(訊息'invalid name')，且不得含雙引號、反斜線與控制字元(含換行)，否則會破壞ZONE列，訊息'invalid mnes[i].name: must be a single-line string without double quotes, backslashes or control characters'(Tecplot文字之跳脫規則無法於本機驗證，故拒收而不跳脫)
  * (4)各mne之nodes與eles須為有效陣列，訊息'nodes is not an effective array'、'eles is not an effective array'
  * (5)各node之x、y、z須為有效數字(數字或十進位數字字串，去頭尾空白後轉為數字再寫出；缺漏、null、NaN、Infinity、非數字字串、布林、物件等無效，缺漏不以0取代，null不得使欄位消失而錯位)，訊息'invalid mnes[i].nodes[j].x: must be a valid number'
@@ -128,12 +129,12 @@ function chkMne(mne, i) {
  *
  * 整檔取代：先寫入同資料夾之暫存檔(檔名以輸出檔名起首〔過長者截短〕，副檔名為.tmp)，完整寫完並關閉後才以rename取代輸出檔，寫入失敗(含寫入階段之同步例外)或取代失敗則結束串流並刪除暫存檔，輸出檔維持原狀(原有內容或不存在)，不截斷既有檔、不留半份檔案，且寫入串流必結束；故fpOut為連結(符號連結、junction)時無法取代，會reject
  *
- * 寫入(I/O)失敗時reject，其值為wsemi之fs系函數之錯誤說明字串(不帶輸入值)；檢測失敗時reject Error
+ * 寫入(I/O)失敗時reject帶code之Error(wsemi之fs系函數所回報，如code為'ENOENT'、'EPERM'；fpOut為連結者code為'EINVAL')，訊息不帶輸入值；檢測失敗時reject Error
  *
  * @param {Object|Array} mnes 輸入數據物件或陣列，輸入物件須包含name、nodes、eles，輸入陣列時則各元素為物件(name、nodes、eles)，nodes各元素為{x,y,z,mat,type}，eles各元素為{nodes}(8個節點編號，1開頭)
  * @param {String} fpOut 輸入儲存檔案位置字串
  * @param {Object} [opt={}] 輸入設定物件，預設{}(目前未使用)
- * @return {Promise} 回傳Promise，resolve回傳undefined(檔案已寫完且已取代輸出檔)，reject回傳錯誤(Error或錯誤說明字串)
+ * @return {Promise} 回傳Promise，resolve回傳undefined(檔案已寫完且已取代輸出檔)，reject回傳Error
  * @example
  *
  * let name = 'abc'
@@ -197,14 +198,21 @@ async function writeTecplot(mnes, fpOut, opt = {}) {
         throw new Error(`invalid fpOut: must be a file path`)
     }
 
+    //fpAbs, 名稱檢測、暫存檔與取代皆用同一解析後路徑(fpOut含..時, 以未解析之路徑取代會多建中間資料夾或失敗)
+    let fpAbs = path.resolve(fpOut)
+
+    //check fpOut, 名稱不為Windows所接受者: 不檢測亦會於取代時失敗, 惟已寫完整份暫存檔
+    let msgName = chkOutName(fpAbs)
+    if (msgName !== '') {
+        throw new Error(msgName)
+    }
+
     //check each mne, 全部檢測先於開檔(無效時不建立任何檔案, 不動既有輸出檔), ps為已檢測之{ name, nodes, eles }, 寫出時只用ps(檢測值即使用值)
     let ps = []
     each(mnes, (mne, i) => {
         ps.push(chkMne(mne, i))
     })
 
-    //fpAbs, 暫存檔與取代皆用同一解析後路徑(fpOut含..時, 以未解析之路徑取代會多建中間資料夾或失敗)
-    let fpAbs = path.resolve(fpOut)
 
     //fpTmp, 與輸出檔同資料夾(同磁碟, rename才為原子取代)
     //檔名由genTmpFilePath截短前綴, 使輸出檔名接近單段上限(255)者亦寫得出; 不可改為「輸出檔名+隨機碼」相接(會超過上限)

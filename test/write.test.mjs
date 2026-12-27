@@ -1,7 +1,9 @@
 import assert from 'assert'
 import fs from 'fs'
 import path from 'path'
+import fsWriteText from 'wsemi/src/fsWriteText.mjs'
 import wmt from '../src/WMeshTecplot.mjs'
+import chkOutName from '../src/chkOutName.mjs'
 
 
 //測試之臨時資料夾(test/_tmp/write), 每案用獨立子夾, 測完整夾刪除; 不使用./tmp
@@ -223,7 +225,11 @@ describe('write', function() {
         it('the folder of the target does not exist: rejects, creates nothing', async function() {
             let fd = mkd()
             let fp = path.join(fd, 'missing', 'a.dat')
-            await assert.rejects(wmt.writeTecplot(mkMne('n'), fp))
+            //I/O失敗: reject為帶code之Error, 訊息不帶輸入值
+            await assert.rejects(wmt.writeTecplot(mkMne('n'), fp), (err) => {
+                assert.deepStrictEqual([err instanceof Error, err.code, err.message], [true, 'ENOENT', 'operation failed (code ENOENT)'])
+                return true
+            })
             assert.deepStrictEqual(ls(fd), [])
         })
 
@@ -503,6 +509,77 @@ describe('write', function() {
             assert.deepStrictEqual(ls(path.join(fd, 'sub')), [])
         })
 
+        it('on Windows, a name in the path that ends with a dot or a space, or is a reserved name without an extension: an existing target of such a name is untouched', async function() {
+            if (process.platform !== 'win32') {
+                this.skip()
+            }
+            let fd = mkd()
+            let fpOld = `${fd}${path.sep}a.`
+            fs.writeFileSync(fpOld, 'OLD CONTENT\n') //Node can write such a name: a file left by an earlier version
+            try {
+                let bad = mkMne('n')
+                bad.nodes[0].x = null
+                for (let name of ['a.', 'a ', 'nul', 'COM1', 'sub./a.dat', 'nul/a.dat']) {
+                    for (let mne of [mkMne('n'), bad]) { //checked with fpOut, before each mne
+                        let { err, streams } = await run(mne, `${fd}${path.sep}${name}`)
+                        assert.ok(err !== null, `should reject: ${name}`)
+                        isErr('invalid fpOut: must not contain a name that is reserved on Windows or ends with a dot or space')(err)
+                        assert.strictEqual(streams.length, 0, name)
+                    }
+                }
+                assert.deepStrictEqual(ls(fd), ['a.'])
+                assert.strictEqual(fs.readFileSync(fpOld, 'utf8'), 'OLD CONTENT\n')
+            }
+            finally {
+                if (fs.existsSync(fpOld)) {
+                    fs.unlinkSync(fpOld) //rmSync may not remove a name that ends with a dot
+                }
+            }
+        })
+
+        it('a name is rejected only when the file functions of wsemi reject it (nul.txt and so on are written)', async function() {
+            let fd = mkd()
+            let fdRef = mkd()
+            let nRejected = 0
+            for (let name of ['nul.txt', 'con.dat', 'aux.a.b', '.dat', 'a .dat', 'com10', 'nul2', 'a.', 'lpt1 ', 'prn', 'CONIN$']) {
+                let ref = fsWriteText(`${fdRef}${path.sep}${name}`, 'x').error
+                let { err } = await run(mkMne('n'), `${fd}${path.sep}${name}`)
+                if (ref === undefined) {
+                    assert.strictEqual(err, null, name)
+                    assert.strictEqual(rd(`${fd}${path.sep}${name}`), expectSample('n'), name)
+                }
+                else {
+                    nRejected++
+                    isErr(ref.replace('invalid fp: ', 'invalid fpOut: '))(err)
+                }
+            }
+            assert.strictEqual(nRejected, process.platform === 'win32' ? 4 : 0)
+        })
+
+        it('checking the name neither reads nor renames the file at that path', async function() {
+            let fd = mkd()
+            let keys = ['statSync', 'lstatSync', 'renameSync', 'existsSync', 'realpathSync', 'openSync']
+            let used = []
+            let real = {}
+            fs.writeFileSync(path.join(fd, 'a.dat'), 'old')
+            for (let k of keys) {
+                real[k] = fs[k]
+                fs[k] = (...args) => {
+                    used.push(k)
+                    return real[k](...args)
+                }
+            }
+            let rs
+            try {
+                rs = [path.join(fd, 'a.dat'), path.join(fd, 'none.dat')].map((fp) => chkOutName(fp))
+            }
+            finally {
+                Object.assign(fs, real)
+            }
+            assert.deepStrictEqual([rs, used], [['', ''], []])
+            assert.strictEqual(rd(path.join(fd, 'a.dat')), 'old')
+        })
+
     })
 
     describe('writing is all-or-nothing (no truncated target, no half file, no open stream, no temporary file)', function() {
@@ -698,7 +775,10 @@ describe('write', function() {
                 this.skip() //無法建立連結之環境
             }
             try {
-                await assert.rejects(wmt.writeTecplot(mkMne('n'), fp))
+                await assert.rejects(wmt.writeTecplot(mkMne('n'), fp), (err) => {
+                    assert.deepStrictEqual([err instanceof Error, err.code, err.message], [true, 'EINVAL', 'invalid fpNew: must be a file or not exist'])
+                    return true
+                })
                 assert.ok(fs.lstatSync(fp).isSymbolicLink(), 'the link should remain')
                 assert.deepStrictEqual(ls(fd), ['link.dat', 'sub'])
                 assert.deepStrictEqual(ls(fdSub), ['keep.txt'])
@@ -707,6 +787,7 @@ describe('write', function() {
                 fs.rmSync(fp) //先拆除連結再由after遞迴刪除夾具(遞迴刪除前須拆目錄連結)
             }
         })
+
 
         it('a write error in the middle of the stream rejects with its cause, keeps the old content, leaves no temporary file', async function() {
             let fd = mkd()

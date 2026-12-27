@@ -140,7 +140,7 @@
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="WMeshTecplot.mjs.html">WMeshTecplot.mjs</a>, <a href="WMeshTecplot.mjs.html#line344">line 344</a>
+        <a href="WMeshTecplot.mjs.html">WMeshTecplot.mjs</a>, <a href="WMeshTecplot.mjs.html#line352">line 352</a>
     </li></ul></dd>
     
 
@@ -762,13 +762,14 @@
     
     <dt class="tag-description">Description:</dt>
     <dd class="tag-description"><ul class="dummy"><li><p>呼叫Tecplot執行檔執行巨集(*.mcr)，將lay輸出(export)為png圖檔</p>
+<p>Windows上fpOut之路徑有任一段名稱以點或半形空白結尾、或為不帶副檔名之保留名(如nul、con；nul.png可用)者，於執行Tecplot之前throw Error('invalid fpOut: must not contain a name that is reserved on Windows or ends with a dot or space')，既存之此類舊檔不動，不產生任何檔案。</p>
 <p>內部於cwd產生暫存巨集與暫存png(檔名含時間戳與隨機碼，同時呼叫不相撞)，透過Tecplot批次模式產圖後移至fpOut，成敗皆清除cwd之暫存檔。移至fpOut分三步(可跨磁碟)：①複製到fpOut同資料夾之暫存複本(<code>_tecplot_out_*.png</code>，上層資料夾不存在時建立)；②fpOut已存在(檔案)則刪除(覆寫)；③同資料夾內將暫存複本改名為fpOut。①失敗或②失敗(例如舊檔被其他程式鎖住)時throw，舊fpOut不動、暫存複本清除；③失敗(例如fpOut為資料夾)時throw，若舊檔已於②刪除則保留暫存複本(新圖)並於訊息寫明其路徑；以上訊息皆以<code>can not move exported png to fpOut[</code>開頭，暫存複本無法清除時於訊息末寫明其路徑與原因。Tecplot未產出png時throw，訊息以<code>can not export fpOut[</code>開頭，若本次執行有寫入cwd之batch.log，則於其後附<code>, batch.log: </code>與該檔以Err開頭之行(以<code>|</code>串接)。Tecplot啟動失敗或離開碼非0時，原樣reject execProcess回傳之字串。</p></li></ul></dd>
     
 
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="execExportPng.mjs.html">execExportPng.mjs</a>, <a href="execExportPng.mjs.html#line130">line 130</a>
+        <a href="execExportPng.mjs.html">execExportPng.mjs</a>, <a href="execExportPng.mjs.html#line135">line 135</a>
     </li></ul></dd>
     
 
@@ -1126,7 +1127,7 @@
 
         
 <div class="param-desc">
-    <p>回傳Promise，resolve回傳undefined，reject回傳錯誤(未產出png或無法移至fpOut為Error，Tecplot啟動失敗或離開碼非0為字串)</p>
+    <p>回傳Promise，resolve回傳undefined，reject回傳錯誤(fpOut之名稱不為Windows所接受、未產出png或無法移至fpOut為Error，Tecplot啟動失敗或離開碼非0為字串)</p>
 </div>
 
 
@@ -1499,7 +1500,7 @@
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="WMeshTecplot.mjs.html">WMeshTecplot.mjs</a>, <a href="WMeshTecplot.mjs.html#line46">line 46</a>
+        <a href="WMeshTecplot.mjs.html">WMeshTecplot.mjs</a>, <a href="WMeshTecplot.mjs.html#line47">line 47</a>
     </li></ul></dd>
     
 
@@ -1737,7 +1738,7 @@
     <dd class="tag-description"><ul class="dummy"><li><p>輸出數據至Tecplot檔案</p>
 <p>全部檢測(含輸出檔案路徑與各mne之name、nodes、eles內容)先於開檔，無效即throw Error(reject)，不建立任何檔案、不動既有輸出檔，錯誤訊息只帶參數名、索引與種類，不回顯輸入值；檢測順序為(1)mnes形狀、(2)fpOut、(3)起各mne依序，故fpOut與mne皆無效時回fpOut之訊息；各mne之name、nodes、eles只讀取一次，寫出用的即為檢測過之值：
 (1)mnes須為有效物件或陣列，訊息'mnes is not an effective object or array'
-(2)fpOut須為非空且非純空白字串、不含NUL，不得為既存資料夾或以'/'、''結尾，訊息'invalid fpOut: must be a non-empty string'、'invalid fpOut: must be a non-blank string'、'invalid fpOut: must not contain a NUL character'、'invalid fpOut: must be a file path'
+(2)fpOut須為非空且非純空白字串、不含NUL，不得為既存資料夾或以'/'、''結尾，訊息'invalid fpOut: must be a non-empty string'、'invalid fpOut: must be a non-blank string'、'invalid fpOut: must not contain a NUL character'、'invalid fpOut: must be a file path'；Windows上路徑之任一段名稱不得以點或半形空白結尾，亦不得為不帶副檔名之保留名(如nul、con；nul.txt可用)，訊息'invalid fpOut: must not contain a name that is reserved on Windows or ends with a dot or space'
 (3)各mne之name須為有效字串(訊息'invalid name')，且不得含雙引號、反斜線與控制字元(含換行)，否則會破壞ZONE列，訊息'invalid mnes[i].name: must be a single-line string without double quotes, backslashes or control characters'(Tecplot文字之跳脫規則無法於本機驗證，故拒收而不跳脫)
 (4)各mne之nodes與eles須為有效陣列，訊息'nodes is not an effective array'、'eles is not an effective array'
 (5)各node之x、y、z須為有效數字(數字或十進位數字字串，去頭尾空白後轉為數字再寫出；缺漏、null、NaN、Infinity、非數字字串、布林、物件等無效，缺漏不以0取代，null不得使欄位消失而錯位)，訊息'invalid mnes[i].nodes[j].x: must be a valid number'
@@ -1745,13 +1746,13 @@
 (7)各ele之nodes須為8個節點編號之一般陣列(缺漏、個數不符、型別化陣列如Int32Array皆無效)，各節點編號須為1至該mne之節點數之整數(整數字串亦可)，訊息'invalid mnes[i].eles[j].nodes: must be an array of 8 node numbers'、'invalid mnes[i].eles[j].nodes[k]: must be a node number (an integer from 1 to the number of nodes)'</p>
 <p>輸入多個物件時，各物件依序寫成同一檔案內之各個ZONE。</p>
 <p>整檔取代：先寫入同資料夾之暫存檔(檔名以輸出檔名起首〔過長者截短〕，副檔名為.tmp)，完整寫完並關閉後才以rename取代輸出檔，寫入失敗(含寫入階段之同步例外)或取代失敗則結束串流並刪除暫存檔，輸出檔維持原狀(原有內容或不存在)，不截斷既有檔、不留半份檔案，且寫入串流必結束；故fpOut為連結(符號連結、junction)時無法取代，會reject</p>
-<p>寫入(I/O)失敗時reject，其值為wsemi之fs系函數之錯誤說明字串(不帶輸入值)；檢測失敗時reject Error</p></li></ul></dd>
+<p>寫入(I/O)失敗時reject帶code之Error(wsemi之fs系函數所回報，如code為'ENOENT'、'EPERM'；fpOut為連結者code為'EINVAL')，訊息不帶輸入值；檢測失敗時reject Error</p></li></ul></dd>
     
 
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="WMeshTecplot.mjs.html">WMeshTecplot.mjs</a>, <a href="WMeshTecplot.mjs.html#line154">line 154</a>
+        <a href="WMeshTecplot.mjs.html">WMeshTecplot.mjs</a>, <a href="WMeshTecplot.mjs.html#line155">line 155</a>
     </li></ul></dd>
     
 
@@ -1966,7 +1967,7 @@
 
         
 <div class="param-desc">
-    <p>回傳Promise，resolve回傳undefined(檔案已寫完且已取代輸出檔)，reject回傳錯誤(Error或錯誤說明字串)</p>
+    <p>回傳Promise，resolve回傳undefined(檔案已寫完且已取代輸出檔)，reject回傳Error</p>
 </div>
 
 
@@ -2008,7 +2009,7 @@
 <br class="clear">
 
 <footer>
-    Documentation generated by <a href="https://github.com/jsdoc3/jsdoc">JSDoc 4.0.5</a> on Thu Dec 24 2026 03:29:48 GMT+0800 (台北標準時間) using the <a href="https://github.com/clenemt/docdash">docdash</a> theme.
+    Documentation generated by <a href="https://github.com/jsdoc3/jsdoc">JSDoc 4.0.5</a> on Sun Dec 27 2026 19:17:40 GMT+0800 (台北標準時間) using the <a href="https://github.com/clenemt/docdash">docdash</a> theme.
 </footer>
 
 <script>prettyPrint();</script>
