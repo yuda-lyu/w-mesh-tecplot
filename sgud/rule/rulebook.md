@@ -47,9 +47,9 @@
 
 ### R-WT-09 輸出檔名不為 Windows 所接受者,先於任何副作用拒絕
 
-- 規則:`src/chkOutName.mjs` 之 `chkOutName(絕對路徑)` 回傳說明字串(`invalid fpOut: must not contain a name that is reserved on Windows or ends with a dot or space`)或空字串;`writeTecplot` 於 `fpOut` 檢測內(各 mne 之前、暫存檔之前)、`execExportPng` 於執行 Tecplot 之前呼叫,非空即 `throw new Error`。既存之此類舊檔(舊版寫出)不得被刪除或改動。非 Windows 不拒任何名稱。
-- 判準須與實際取代輸出檔之 wsemi 寫檔函數(1.9.128 起)相同,不得多拒寫得出之名稱(`nul.txt`、`con.dat`):`isFileName` 之 `win32Strict` 另拒此類,不可用;亦不自寫名稱清單。wsemi 未公開該判定,故以同一判定之 `fsRenameFileCore` 給「任何查詢皆不存在」之替代 `fs` 取得其依字面之拒收訊息,不碰磁碟(`fsRenameFile` 之 `fs` 固定為 Node 內建,給了替代者亦不用);wsemi 若公開該判定即改用(回饋 #8)。
-- 盤點:`rg -n "chkOutName\(" src` 應 3 處(定義 1、呼叫 2);呼叫站點為 `WMeshTecplot.mjs`、`execExportPng.mjs` 各 1,已套 2/2。
+- 規則:wsemi `chkPath(絕對路徑, 'fpOut', { winName: true })`(1.9.129 起)回傳說明字串(`invalid fpOut: must not contain a name that is reserved on Windows or ends with a dot or space`)或空字串;`writeTecplot` 於 `fpOut` 檢測內(各 mne 之前、暫存檔之前)、`execExportPng` 於執行 Tecplot 之前呼叫,非空即 `throw new Error`。既存之此類舊檔(舊版寫出)不得被刪除或改動。非 Windows 不拒任何名稱。
+- 判準須與實際取代輸出檔之 wsemi 寫檔函數相同,不得多拒寫得出之名稱(`nul.txt`、`con.dat`):`isFileName` 之 `win32Strict` 與 `fsChkFileTarget` 皆另拒此類,不可用;亦不自寫名稱清單。原以替代 `fs` 呼叫 `fsRenameFileCore` 取得該判定之 `src/chkOutName.mjs`,於 wsemi 公開 `winName` 後移除(504 種路徑比對:只有 `\\.\` 裝置路徑之訊息不同,該類原即於寫入時被拒)。
+- 盤點:`rg -n "winName: true" src` 應 2 處(`WMeshTecplot.mjs`、`execExportPng.mjs` 各 1),已套 2/2。
 - 測試:`test/write.test.mjs`〈fpOut〉之「on Windows, a name in the path …」(6 種名稱、舊檔不變、未開任何串流、先於各 mne)與「a name is rejected only when the file functions of wsemi reject it …」(11 種名稱與 `fsWriteText` 逐一對照);`test/api-execExportPng.test.mjs` 之「Windows上fpOut之任一層名稱…」(Tecplot 未執行、舊檔不動)與「保留名帶副檔名(nul.png)…」。
 
 ### R-WT-06 整檔取代:暫存檔 → 關閉 → 改名;失敗不截斷既有檔、不留半檔、串流必結束

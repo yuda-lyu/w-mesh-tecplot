@@ -16,7 +16,6 @@ import fsIsFolder from 'wsemi/src/fsIsFolder.mjs'
 import fsRenameFileSafe from 'wsemi/src/fsRenameFileSafe.mjs'
 import fsDeleteFileSafe from 'wsemi/src/fsDeleteFileSafe.mjs'
 import fsBuildWriteStreamText from 'wsemi/src/fsBuildWriteStreamText.mjs'
-import chkOutName from './chkOutName.mjs'
 
 
 //每個元素(brick)使用之節點數, ZONE列之ET=brick為8節點
@@ -202,7 +201,7 @@ async function writeTecplot(mnes, fpOut, opt = {}) {
     let fpAbs = path.resolve(fpOut)
 
     //check fpOut, 名稱不為Windows所接受者: 不檢測亦會於取代時失敗, 惟已寫完整份暫存檔
-    let msgName = chkOutName(fpAbs)
+    let msgName = chkPath(fpAbs, 'fpOut', { winName: true })
     if (msgName !== '') {
         throw new Error(msgName)
     }

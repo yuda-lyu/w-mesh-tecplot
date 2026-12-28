@@ -1,6 +1,6 @@
 {
   "name": "w-mesh-tecplot",
-  "version": "1.0.106",
+  "version": "1.0.107",
   "description": "將六面體網格資料輸出為Tecplot ASCII檔之工具",
   "main": "dist/w-mesh-tecplot.umd.js",
   "dependencies": {

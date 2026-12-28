@@ -12,7 +12,7 @@ import fsRenameFile from 'wsemi/src/fsRenameFile.mjs'
 import fsDeleteFile from 'wsemi/src/fsDeleteFile.mjs'
 import getErrorMessage from 'wsemi/src/getErrorMessage.mjs'
 import genID from 'wsemi/src/genID.mjs'
-import chkOutName from './chkOutName.mjs'
+import chkPath from 'wsemi/src/chkPath.mjs'
 
 
 //statFile, 取檔案之修改時間與大小, 不存在或非檔案回傳null
@@ -162,7 +162,7 @@ let execExportPng = async(fpLay, fpOut, opt = {}) => {
     let fpOutAbs = isestr(fpOut) ? path.resolve(fpOut) : fpOut
 
     //check, 名稱不為Windows所接受者於執行Tecplot之前拒絕: 否則既存之此類舊檔於moveToOut步驟2被刪除後, 步驟3之改名才失敗
-    let msgName = isestr(fpOutAbs) ? chkOutName(fpOutAbs) : ''
+    let msgName = isestr(fpOutAbs) ? chkPath(fpOutAbs, 'fpOut', { winName: true }) : ''
     if (msgName !== '') {
         throw new Error(msgName)
     }

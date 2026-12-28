@@ -3,7 +3,6 @@ import fs from 'fs'
 import path from 'path'
 import fsWriteText from 'wsemi/src/fsWriteText.mjs'
 import wmt from '../src/WMeshTecplot.mjs'
-import chkOutName from '../src/chkOutName.mjs'
 
 
 //測試之臨時資料夾(test/_tmp/write), 每案用獨立子夾, 測完整夾刪除; 不使用./tmp
@@ -554,30 +553,6 @@ describe('write', function() {
                 }
             }
             assert.strictEqual(nRejected, process.platform === 'win32' ? 4 : 0)
-        })
-
-        it('checking the name neither reads nor renames the file at that path', async function() {
-            let fd = mkd()
-            let keys = ['statSync', 'lstatSync', 'renameSync', 'existsSync', 'realpathSync', 'openSync']
-            let used = []
-            let real = {}
-            fs.writeFileSync(path.join(fd, 'a.dat'), 'old')
-            for (let k of keys) {
-                real[k] = fs[k]
-                fs[k] = (...args) => {
-                    used.push(k)
-                    return real[k](...args)
-                }
-            }
-            let rs
-            try {
-                rs = [path.join(fd, 'a.dat'), path.join(fd, 'none.dat')].map((fp) => chkOutName(fp))
-            }
-            finally {
-                Object.assign(fs, real)
-            }
-            assert.deepStrictEqual([rs, used], [['', ''], []])
-            assert.strictEqual(rd(path.join(fd, 'a.dat')), 'old')
         })
 
     })
