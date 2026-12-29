@@ -8,6 +8,8 @@ import isenum from 'wsemi/src/isenum.mjs'
  *
  * 各輸入元素以中心點(x、y、z)與長寬高(dx、dy、dz)展開為8個角節點，節點與元素皆帶有材料mat與類型type。
  *
+ * 數字字串以雙精度浮點數表示(有效位數超過者取最接近之值，如'9007199254740993'為9007199254740992)。輸入空陣列所得之空結果不能直接交給writeTecplot寫出(其nodes與eles須為非空陣列)，呼叫端須自行略過
+ *
  * 輸入檢測(同步，無效即throw Error，不回傳部分結果，訊息只帶參數名與索引、不回顯輸入值)：
  * (1)eles須為陣列(可為空陣列，回傳空nodes與空eles)，訊息'invalid eles: must be an array'；各元素須為物件，訊息'invalid eles[i]: must be an object'
  * (2)各元素之x、y、z、dx、dy、dz須為有效數字(數字或十進位數字字串，去頭尾空白後轉為數字再運算；缺漏、null、NaN、Infinity、非數字字串、布林、物件等無效，缺漏不以0取代)，訊息'invalid eles[i].x: must be a valid number'

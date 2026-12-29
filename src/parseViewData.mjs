@@ -2,25 +2,32 @@ import fs from 'fs'
 import get from 'lodash-es/get.js'
 import each from 'lodash-es/each.js'
 import isestr from 'wsemi/src/isestr.mjs'
-import isnum from 'wsemi/src/isnum.mjs'
+import isenum from 'wsemi/src/isenum.mjs'
 import sep from 'wsemi/src/sep.mjs'
 import strleft from 'wsemi/src/strleft.mjs'
+import chkFpIn from './_chkFpIn.mjs'
 
 
 /**
  * 解析Tecplot的lay，提取展示相關之視角與模型設定
  *
- * 提取三軸範圍與網格間距(XDETAIL/YDETAIL/ZDETAIL之RANGEMIN、RANGEMAX、GRSPACING)、旋轉原點(ROTATEORIGIN_X/Y/Z)、視角位置(VIEWERPOSITION_X/Y/Z)、視角角度(PSIANGLE、THETAANGLE、ALPHAANGLE)與視距(VIEWWIDTH)共19項；任一欄位非數字即throw。
+ * 提取三軸範圍與網格間距(XDETAIL/YDETAIL/ZDETAIL之RANGEMIN、RANGEMAX、GRSPACING)、旋轉原點(ROTATEORIGIN_X/Y/Z)、視角位置(VIEWERPOSITION_X/Y/Z)、視角角度(PSIANGLE、THETAANGLE、ALPHAANGLE)與視距(VIEWWIDTH)共19項；任一欄位缺少或非有效數字(十進位數字字串，如'-1.00689E-020')即throw Error，訊息只帶鍵名、不回顯其值，如'invalid PSIANGLE: must be a valid number'。
  *
- * @param {String} fpLay 輸入Tecplot的lay檔案位置字串
- * @return {Object} 回傳視角設定物件，各值為等號後含前導空白之原字串，鍵含XDETAIL_RANGEMIN至VIEWWIDTH共19項
+ * @param {String} fpLay 輸入Tecplot的lay檔案位置字串，須為非空且非純空白字串、不含NUL且檔案存在，否則於讀檔前throw Error，如'invalid fpLay: must be a non-empty string'、'invalid fpLay: must be an existing file'
+ * @return {Object} 回傳視角設定物件，各值為等號後之字串(已去除頭尾空白，寫法照來源lay，不轉為數字)，鍵含XDETAIL_RANGEMIN至VIEWWIDTH共19項
  * @example
  *
  * let kp = parseViewData('./ttt.lay')
- * // => { XDETAIL_RANGEMIN: ' 159817.886...', ..., VIEWWIDTH: ' 71875.7' }
+ * // => { XDETAIL_RANGEMIN: '159817.886...', ..., VIEWWIDTH: '71875.7' }
  *
  */
 let parseViewData = (fpLay) => {
+
+    //check
+    let msg = chkFpIn(fpLay, 'fpLay')
+    if (msg !== '') {
+        throw new Error(msg)
+    }
 
     let c = fs.readFileSync(fpLay, 'utf8')
     // console.log('c', c)
@@ -244,8 +251,8 @@ let parseViewData = (fpLay) => {
     }
 
     each(r, (v, k) => {
-        if (!isnum(v)) {
-            throw new Error(`invalid ${k}[${v}]`)
+        if (!isenum(v)) {
+            throw new Error(`invalid ${k}: must be a valid number`)
         }
     })
 

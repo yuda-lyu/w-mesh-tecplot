@@ -3,6 +3,7 @@ import path from 'path'
 import cp from 'child_process'
 import assert from 'assert'
 import { mock } from 'node:test'
+import getOptReader from 'wsemi/src/getOptReader.mjs'
 import execExportPng from '../src/execExportPng.mjs'
 import { buildFakeTecplot } from './tools/fakeTecplot.mjs'
 
@@ -11,7 +12,9 @@ import { buildFakeTecplot } from './tools/fakeTecplot.mjs'
 //  S1 fpOut已存在時覆寫為新產出之png(不靜默保留舊圖); fpOut不存在時行為不變
 //  S2 產出之png無法移至fpOut時throw, 訊息含`can not move exported png to fpOut`, 且暫存巨集與暫存png皆清除
 //  S3 Tecplot未產出png時throw, 前綴維持`can not export fpOut[`, 若本次執行有寫cwd之batch.log則附其Err開頭之行
-//  S4 暫存巨集與暫存png於失敗路徑(含Tecplot離開碼非0)亦清除
+//  S4 暫存巨集與暫存png於失敗路徑(含Tecplot離開碼非0、逾時)亦清除
+//規則帳本R-EXPNG-08～R-EXPNG-10:
+//  全部輸入於建立暫存檔與執行Tecplot之前檢測(fpLay、fpOut、兩者不得為同一檔、opt、工作目錄), 訊息不回顯輸入值; opt.timeoutMs到期即結束Tecplot與其子行程
 
 
 //測試之臨時檔, after刪除
@@ -29,6 +32,18 @@ let isErrWithPrefix = (prefix) => {
         return true
     }
 }
+
+//驗證錯誤為Error且訊息全文相同(檢測訊息只帶參數名與種類, 不回顯輸入值)
+let isErrMsg = (msg) => {
+    return (err) => {
+        assert.strict.equal(err instanceof Error, true)
+        assert.strict.equal(err.message, msg)
+        return true
+    }
+}
+
+//真實之setTimeout, 供換上假時鐘(mock.timers)之案等候真實行程
+let realSetTimeout = setTimeout
 
 //列出資料夾內殘留之暫存巨集(_tecplot_export_)、cwd暫存png(_tecplot_pic_)與fpOut同資料夾之暫存複本(_tecplot_out_)
 let listTemp = (fd) => fs.readdirSync(fd).filter((v) => /^_tecplot_(pic|export|out)_/.test(v))
@@ -123,8 +138,9 @@ let setEnv = (kvs) => {
 describe('execExportPng', function() {
 
     after(function() {
-        //清除本檔之臨時資料夾, 上層test/_tmp為空時一併移除(非空則保留)
-        fs.rmSync(fdBase, { recursive: true, force: true })
+        this.timeout(60000)
+        //清除本檔之臨時資料夾, 上層test/_tmp為空時一併移除(非空則保留); 剛結束之子行程可能稍後才放開其工作目錄, 故重試
+        fs.rmSync(fdBase, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 })
         try {
             fs.rmdirSync(path.dirname(fdBase))
         }
@@ -167,10 +183,11 @@ describe('execExportPng', function() {
         })
 
         after(function() {
+            this.timeout(60000)
             if (cwd0) {
                 process.chdir(cwd0)
             }
-            fs.rmSync(path.join(fdBase, 'fake'), { recursive: true, force: true })
+            fs.rmSync(path.join(fdBase, 'fake'), { recursive: true, force: true, maxRetries: 20, retryDelay: 100 })
         })
 
         it('fpOut不存在時產出png(行為不變)', async function() {
@@ -242,23 +259,380 @@ describe('execExportPng', function() {
             }
         })
 
-        it('產出之png無法移至fpOut時throw並清暫存(fpOut為資料夾)', async function() {
+        //以下各案之無效輸入皆須於建立暫存檔與執行Tecplot之前拒絕: 工作目錄之內容不變(替身執行過即有batch.log)
+
+        it('fpOut為既有資料夾、或以分隔符結尾時, 於執行Tecplot之前throw, 不建立任何檔案', async function() {
             let restore = setEnv({ FAKE_TEC_MODE: 'png' })
             try {
-                let fpOut = path.join(fdRun, 'isFolder.png')
-                fs.mkdirSync(fpOut)
-                await assert.rejects(
-                    execExportPng(fpLay, fpOut, { fpExe, widthPic: 200 }),
-                    (err) => {
-                        isErrWithPrefix('can not move exported png to fpOut[')(err) //spec S2; 修前: 回報成功
-                        assert.strict.equal(err.message, `can not move exported png to fpOut[${fpOut}]: invalid fpNew: must not already exist`)
-                        return true
-                    }
-                )
-                assert.strict.equal(fs.statSync(fpOut).isDirectory(), true) //資料夾未被動到
-                assert.strict.deepEqual(listTemp(fdRun), []) //spec S2, S4: 暫存已清
+                let fdOut = path.join(fdRun, 'isFolder.png')
+                fs.mkdirSync(fdOut)
+                let before = fs.readdirSync(fdRun)
+                for (let v of [fdOut, `${fdOut}${path.sep}`, `${fdOut}/`, `${path.join(fdRun, 'newdir')}/`, `${path.join(fdRun, 'newdir')}\\`, './newdir/', '.', '..']) {
+                    await assert.rejects(execExportPng(fpLay, v, { fpExe, widthPic: 200 }), isErrMsg('invalid fpOut: must be a file path'), v)
+                }
+                assert.strict.deepEqual(fs.readdirSync(fdRun), before)
+                assert.strict.deepEqual(fs.readdirSync(fdOut), [])
             }
             finally {
+                restore()
+            }
+        })
+
+        it('fpLay或fpOut非有效路徑字串時, 於執行Tecplot之前throw', async function() {
+            let restore = setEnv({ FAKE_TEC_MODE: 'png' })
+            try {
+                let before = fs.readdirSync(fdRun)
+                let cases = [
+                    [undefined, 'must be a non-empty string'],
+                    [null, 'must be a non-empty string'],
+                    ['', 'must be a non-empty string'],
+                    [5, 'must be a non-empty string'],
+                    [{}, 'must be a non-empty string'],
+                    ['a\0b', 'must not contain a NUL character'],
+                    ['  ', 'must be a non-blank string'],
+                ]
+                for (let [v, msg] of cases) {
+                    await assert.rejects(execExportPng(v, './a.png', { fpExe, widthPic: 200 }), isErrMsg(`invalid fpLay: ${msg}`))
+                    await assert.rejects(execExportPng(fpLay, v, { fpExe, widthPic: 200 }), isErrMsg(`invalid fpOut: ${msg}`))
+                }
+                await assert.rejects(execExportPng('', '', { fpExe: '' }), isErrMsg('invalid fpLay: must be a non-empty string')) //檢測順序: fpLay、fpOut、opt
+                await assert.rejects(execExportPng('  ', '', { fpExe: '' }), isErrMsg('invalid fpLay: must be a non-blank string'))
+                await assert.rejects(execExportPng(fpLay, '', { fpExe: '' }), isErrMsg('invalid fpOut: must be a non-empty string'))
+                for (let v of ['./none.lay', fdRun]) { //檔案不存在, 資料夾
+                    await assert.rejects(execExportPng(v, './a.png', { fpExe, widthPic: 200 }), isErrMsg('invalid fpLay: must be an existing file'))
+                }
+                assert.strict.deepEqual(fs.readdirSync(fdRun), before)
+            }
+            finally {
+                restore()
+            }
+        })
+
+        it('fpOut與fpLay為同一檔(同路徑、大小寫不同、相對路徑、經目錄連結)時, 於執行Tecplot之前throw, lay內容不變', async function() {
+            let restore = setEnv({ FAKE_TEC_MODE: 'png' })
+            let fpLink = path.join(fdRun, 'jn')
+            try {
+                let fdReal = path.join(fdRun, 'real')
+                fs.mkdirSync(fdReal)
+                let fpIn = path.join(fdReal, 'view.lay')
+                fs.writeFileSync(fpIn, 'the source lay', 'utf8')
+                fs.symlinkSync(fdReal, fpLink, 'junction')
+                let before = fs.readdirSync(fdRun)
+                for (let v of [fpIn, './real/view.lay', path.join(fdReal, 'sub', '..', 'view.lay'), path.join(fdReal, 'VIEW.LAY'), path.join(fpLink, 'view.lay')]) {
+                    await assert.rejects(execExportPng(fpIn, v, { fpExe, widthPic: 200 }), isErrMsg('invalid fpOut: must not be the same file as fpLay'), v)
+                    await assert.rejects(execExportPng(v, fpIn, { fpExe, widthPic: 200 }), isErrMsg('invalid fpOut: must not be the same file as fpLay'), v)
+                }
+                assert.strict.equal(fs.readFileSync(fpIn, 'utf8'), 'the source lay')
+                assert.strict.deepEqual(fs.readdirSync(fdRun), before)
+                assert.strict.deepEqual(fs.readdirSync(fdReal), ['view.lay'])
+
+                //對照: 同資料夾之另一檔照常產出
+                await execExportPng(fpIn, path.join(fpLink, 'view.png'), { fpExe, widthPic: 200 })
+                assert.strict.equal(pngWidth(path.join(fdReal, 'view.png')), 200)
+                assert.strict.equal(fs.readFileSync(fpIn, 'utf8'), 'the source lay')
+            }
+            finally {
+                if (fs.existsSync(fpLink)) {
+                    fs.rmdirSync(fpLink) //只移除連結
+                }
+                restore()
+            }
+        })
+
+        it('opt.fpExe決定執行哪支程式: 未給取預設, 給了而無效或檔案不存在即throw, 不退回預設', async function() {
+            let restore = setEnv({ FAKE_TEC_MODE: 'png' })
+            try {
+                let before = fs.readdirSync(fdRun)
+                for (let v of ['', 5, {}, true]) {
+                    await assert.rejects(execExportPng(fpLay, './a.png', { fpExe: v }), isErrMsg('invalid opt.fpExe: must be a non-empty string'))
+                }
+                await assert.rejects(execExportPng(fpLay, './a.png', { fpExe: '  ' }), isErrMsg('invalid opt.fpExe: must be a non-blank string'))
+                await assert.rejects(execExportPng(fpLay, './a.png', { fpExe: 'a\0b' }), isErrMsg('invalid opt.fpExe: must not contain a NUL character'))
+                for (let v of [path.join(fdRun, 'none.exe'), fdRun]) {
+                    await assert.rejects(execExportPng(fpLay, './a.png', { fpExe: v }), isErrMsg('invalid opt.fpExe: must be an existing file'))
+                }
+                for (let v of [5, 'abc', [], new Map()]) {
+                    await assert.rejects(execExportPng(fpLay, './a.png', v), isErrMsg('invalid opt: must be a readable object'))
+                }
+                assert.strict.deepEqual(fs.readdirSync(fdRun), before)
+
+                //未給(undefined、null、無opt)取預設位置: 以預設位置之存在與否造假, 斷言所查之路徑
+                let asked = []
+                let origs = { statSync: fs.statSync, lstatSync: fs.lstatSync }
+                let isDef = (p) => String(p) === 'C:\\Program Files\\Tecplot\\Tec360 2013R1\\bin\\tec360.exe'
+                for (let k of Object.keys(origs)) {
+                    fs[k] = function(p, ...args) {
+                        if (isDef(p)) {
+                            asked.push(String(p))
+                            let err = new Error('ENOENT')
+                            err.code = 'ENOENT'
+                            throw err
+                        }
+                        return origs[k].call(this, p, ...args)
+                    }
+                }
+                try {
+                    for (let v of [undefined, {}, { fpExe: undefined }, { fpExe: null }]) {
+                        asked.length = 0
+                        await assert.rejects(execExportPng(fpLay, './a.png', v), isErrMsg('invalid opt.fpExe: must be an existing file'))
+                        assert.strict.equal(asked.length > 0, true)
+                    }
+                }
+                finally {
+                    Object.assign(fs, origs)
+                }
+                assert.strict.deepEqual(fs.readdirSync(fdRun), before)
+            }
+            finally {
+                restore()
+            }
+        })
+
+        it('opt.widthPic: 正整數(含數字字串)寫入巨集, 其餘取預設1000', async function() {
+            let restore = setEnv({ FAKE_TEC_MODE: 'png' })
+            try {
+                let fpOut = path.join(fdRun, 'a.png')
+                for (let [v, w] of [[1, 1], [250, 250], ['300', 300], [' 200 ', 200], ['1e3', 1000], ['2e2', 200], [undefined, 1000], [null, 1000], [0, 1000], [-5, 1000], [200.5, 1000], ['0x10', 1000], ['abc', 1000], [NaN, 1000], [Infinity, 1000], [true, 1000], [{}, 1000]]) {
+                    await execExportPng(fpLay, fpOut, { fpExe, widthPic: v })
+                    assert.strict.equal(pngWidth(fpOut), w, String(v))
+                }
+            }
+            finally {
+                restore()
+            }
+        })
+
+        it('巨集之內容: 第一列為opt.head(未給或無效取#!MC 1400), 寬度與暫存png路徑照寫', async function() {
+            let restore = setEnv({ FAKE_TEC_MODE: 'png' })
+            let writeFileSync = fs.writeFileSync
+            let mcrs = []
+            fs.writeFileSync = function(fp, c, ...args) {
+                if (path.basename(String(fp)).startsWith('_tecplot_export_')) {
+                    mcrs.push(String(c))
+                }
+                return writeFileSync.call(this, fp, c, ...args)
+            }
+            try {
+                for (let [head, line] of [[undefined, '#!MC 1400'], ['', '#!MC 1400'], [5, '#!MC 1400'], ['#!MC 1410', '#!MC 1410']]) {
+                    mcrs.length = 0
+                    await execExportPng(fpLay, path.join(fdRun, 'a.png'), { fpExe, head, widthPic: '200' })
+                    assert.strict.equal(mcrs.length, 1)
+                    let ls = mcrs[0].split('\n')
+                    let fpTemp = ls[5].slice('$!EXPORTSETUP EXPORTFNAME = \''.length, -1)
+                    assert.strict.equal(path.dirname(fpTemp), fdRun)
+                    assert.strict.match(path.basename(fpTemp), /^_tecplot_pic_.+\.png$/)
+                    assert.strict.deepEqual(ls, [
+                        line,
+                        '# Created by Tecplot',
+                        '',
+                        '$!EXPORTSETUP EXPORTFORMAT = PNG',
+                        '$!EXPORTSETUP IMAGEWIDTH = 200',
+                        `$!EXPORTSETUP EXPORTFNAME = '${fpTemp}'`,
+                        '$!EXPORT',
+                        '  EXPORTREGION = CURRENTFRAME',
+                    ])
+                }
+            }
+            finally {
+                fs.writeFileSync = writeFileSync
+                restore()
+            }
+        })
+
+        it('opt.debug為true時, 無效之head、widthPic、timeoutMs與未宣告之鍵經opt.funLog提示(不含輸入值)', async function() {
+            let restore = setEnv({ FAKE_TEC_MODE: 'png' })
+            try {
+                getOptReader.resetWarned() //同一行程同一鍵只提示一次
+                let logs = []
+                let opt = { fpExe, head: 5, widthPic: 'secret-text', timeoutMs: -1, timeout: 5, debug: true, funLog: (msg, info) => logs.push([msg, info]) }
+                await execExportPng(fpLay, path.join(fdRun, 'a.png'), opt)
+                let tag = 'w-mesh-tecplot execExportPng'
+                assert.strict.deepEqual(logs, [
+                    [`[${tag}] invalid opt.timeout: unknown option, ignored`, { fn: tag, reason: 'unknown', key: 'timeout' }],
+                    [`[${tag}] invalid opt.head: must be a non-empty string, using default #!MC 1400`, { fn: tag, reason: 'invalid', key: 'head' }],
+                    [`[${tag}] invalid opt.widthPic: must be an integer greater than 0, using default 1000`, { fn: tag, reason: 'invalid', key: 'widthPic' }],
+                    [`[${tag}] invalid opt.timeoutMs: must be an integer from 1 to 2147483647, using default null`, { fn: tag, reason: 'invalid', key: 'timeoutMs' }],
+                ])
+
+                //timeoutMs恰在界外者皆提示, 恰在界內者不提示
+                let msgTimeout = `[${tag}] invalid opt.timeoutMs: must be an integer from 1 to 2147483647, using default null`
+                for (let [v, msgs] of [[0, [msgTimeout]], [2147483648, [msgTimeout]], [2147483647, []]]) {
+                    getOptReader.resetWarned()
+                    let ms = []
+                    await execExportPng(fpLay, path.join(fdRun, 'a.png'), { fpExe, timeoutMs: v, debug: true, funLog: (msg) => ms.push(msg) })
+                    assert.strict.deepEqual(ms, msgs, String(v))
+                }
+
+                //未給debug時不提示
+                getOptReader.resetWarned()
+                logs.length = 0
+                delete opt.debug
+                await execExportPng(fpLay, path.join(fdRun, 'a.png'), opt)
+                assert.strict.deepEqual(logs, [])
+            }
+            finally {
+                getOptReader.resetWarned()
+                restore()
+            }
+        })
+
+        //工作目錄之絕對路徑寫入巨集之單引號字串內, 含單引號者會使Tecplot讀錯位置
+        it('工作目錄之路徑含單引號時, 於建立暫存檔與執行Tecplot之前throw, 訊息不含路徑', async function() {
+            this.timeout(60000)
+            let restore = setEnv({ FAKE_TEC_MODE: 'png' })
+            try {
+                let fpTool = path.join(cwd0, 'test', 'tools', 'runExportPng.mjs')
+                for (let [name, ok] of [['it\'s', false], ['up\'per/in', false], ['its (1) 中文', true]]) { //末者為對照
+                    let fd = path.join(fdRun, name)
+                    fs.mkdirSync(fd, { recursive: true })
+                    let r = cp.spawnSync(process.execPath, [fpTool, fpLay, path.join(fdRun, 'q.png'), fpExe], { cwd: fd, windowsHide: true, encoding: 'utf8', timeout: 30000 })
+                    assert.strict.equal(r.status, 0, r.stderr)
+                    if (ok) {
+                        assert.strict.deepEqual(JSON.parse(r.stdout), { ok: true })
+                        assert.strict.equal(pngWidth(path.join(fdRun, 'q.png')), 200)
+                        assert.strict.deepEqual(fs.readdirSync(fd), ['batch.log'])
+                    }
+                    else {
+                        assert.strict.deepEqual(JSON.parse(r.stdout), { ok: false, isErr: true, message: 'invalid working directory: must not contain a single quote or control characters' })
+                        assert.strict.deepEqual(fs.readdirSync(fd), [])
+                        assert.strict.equal(fs.existsSync(path.join(fdRun, 'q.png')), false)
+                    }
+                }
+            }
+            finally {
+                restore()
+            }
+        })
+
+        //opt.timeoutMs: 以替身模擬不結束之Tecplot(另起一個子行程並持續開著半份之暫存png)
+
+        //waitFor, 以真實計時器等候條件成立, 回傳是否於期限內成立
+        let waitFor = async(fun, ms) => {
+            let tEnd = Date.now() + ms
+            while (!fun()) {
+                if (Date.now() > tEnd) {
+                    return false
+                }
+                await new Promise((resolve) => realSetTimeout(resolve, 20))
+            }
+            return true
+        }
+
+        //isReleased, 替身持有之鎖檔是否已放開(行程已結束)
+        let isReleased = (fp) => {
+            try {
+                fs.closeSync(fs.openSync(fp, 'r+'))
+                return true
+            }
+            catch (err) {
+                return false
+            }
+        }
+
+        it('opt.timeoutMs到期時結束Tecplot與其子行程, 清除暫存檔後以固定訊息throw, 既有fpOut不動; 到期之前不受影響', async function() {
+            this.timeout(120000)
+            let fdHang = path.join(fdRun, 'hang')
+            let fpStop = path.join(fdRun, 'stop.flag')
+            fs.mkdirSync(fdHang)
+            let restore = setEnv({ FAKE_TEC_MODE: 'hang', FAKE_TEC_HANG: fdHang, FAKE_TEC_STOP: fpStop })
+            let locks = ['parent.lock', 'child.lock'].map((v) => path.join(fdHang, v))
+            let fpOut = path.join(fdRun, 'a.png')
+            fs.writeFileSync(fpOut, 'OLD', 'utf8')
+            let r = null
+            let pm = null
+            mock.timers.enable({ apis: ['setTimeout'] }) //時限本身以假時鐘推進, 不受機器快慢影響; 行程、鎖檔與等候皆為真實
+            try {
+                pm = execExportPng(fpLay, fpOut, { fpExe, widthPic: 200, timeoutMs: 600000 })
+                    .then(() => ({ ok: true }), (err) => ({ ok: false, err }))
+                    .then((v) => {
+                        r = v
+                    })
+                assert.strict.equal(await waitFor(() => locks.every((v) => fs.existsSync(v)), 30000), true) //兩行程皆已就緒
+                assert.strict.deepEqual(locks.map(isReleased), [false, false])
+                assert.strict.equal(listTemp(fdRun).length, 2) //暫存巨集與寫了一半之暫存png
+                mock.timers.tick(599999)
+                await waitFor(() => r !== null, 300)
+                assert.strict.equal(r, null) //未到期
+                assert.strict.deepEqual(locks.map(isReleased), [false, false])
+                mock.timers.tick(1)
+                assert.strict.equal(await waitFor(() => r !== null, 30000), true)
+                assert.strict.equal(r.ok, false)
+                assert.strict.equal(r.err instanceof Error, true)
+                assert.strict.equal(r.err.message, 'Tecplot did not finish within opt.timeoutMs')
+                assert.strict.equal(r.err.code, 'ETIMEDOUT')
+                assert.strict.equal(await waitFor(() => locks.every(isReleased), 10000), true) //兩行程皆已結束
+                assert.strict.deepEqual(listTemp(fdRun), [])
+                assert.strict.equal(fs.readFileSync(fpOut, 'utf8'), 'OLD')
+            }
+            finally {
+                mock.timers.reset()
+                fs.writeFileSync(fpStop, '', 'utf8') //未被結束者(案失敗時)由此離開
+                await pm
+                await waitFor(() => locks.every((v) => !fs.existsSync(v) || isReleased(v)), 30000)
+                restore()
+            }
+        })
+
+        it('未給opt.timeoutMs或給了無效值時不限時間', async function() {
+            this.timeout(180000)
+            for (let v of [undefined, null, 0, -1, 1.5, '0x10', 2147483648, Infinity, NaN, true]) {
+                let fdHang = path.join(fdRun, `hang_${String(v)}`)
+                let fpStop = path.join(fdHang, 'stop.flag')
+                fs.mkdirSync(fdHang)
+                let restore = setEnv({ FAKE_TEC_MODE: 'hang', FAKE_TEC_HANG: fdHang, FAKE_TEC_STOP: fpStop })
+                let fpOut = path.join(fdRun, 'a.png')
+                let r = null
+                let pm = null
+                mock.timers.enable({ apis: ['setTimeout'] })
+                try {
+                    pm = execExportPng(fpLay, fpOut, { fpExe, widthPic: 200, timeoutMs: v })
+                        .then(() => ({ ok: true }), (err) => ({ ok: false, err }))
+                        .then((t) => {
+                            r = t
+                        })
+                    assert.strict.equal(await waitFor(() => fs.existsSync(path.join(fdHang, 'child.lock')), 30000), true)
+                    mock.timers.tick(2147483647)
+                    assert.strict.equal(isReleased(path.join(fdHang, 'child.lock')), false)
+                    fs.writeFileSync(fpStop, '', 'utf8') //放行後照常產出
+                    assert.strict.equal(await waitFor(() => r !== null, 30000), true)
+                    assert.strict.deepEqual(r, { ok: true }, String(v))
+                    assert.strict.equal(pngWidth(fpOut), 200)
+                    assert.strict.deepEqual(listTemp(fdRun), [])
+                }
+                finally {
+                    mock.timers.reset()
+                    fs.writeFileSync(fpStop, '', 'utf8')
+                    await pm
+                    restore()
+                }
+            }
+        })
+
+        it('opt.timeoutMs以真實計時器到期(數字字串亦可), 於期限內結束者照常產出', async function() {
+            this.timeout(60000)
+            let fdHang = path.join(fdRun, 'hang')
+            let fpStop = path.join(fdRun, 'stop.flag')
+            fs.mkdirSync(fdHang)
+            let restore = setEnv({ FAKE_TEC_MODE: 'hang', FAKE_TEC_HANG: fdHang, FAKE_TEC_STOP: fpStop })
+            let guard = realSetTimeout(() => fs.writeFileSync(fpStop, '', 'utf8'), 20000) //時限未生效時放行替身, 使本案以斷言失敗結束而非懸置
+            try {
+                for (let v of [1, '1']) { //下界
+                    await assert.rejects(execExportPng(fpLay, './a.png', { fpExe, timeoutMs: v }), (err) => {
+                        isErrMsg('Tecplot did not finish within opt.timeoutMs')(err)
+                        assert.strict.equal(err.code, 'ETIMEDOUT')
+                        return true
+                    })
+                    assert.strict.deepEqual(listTemp(fdRun), [])
+                }
+                process.env.FAKE_TEC_MODE = 'png'
+                await execExportPng(fpLay, './a.png', { fpExe, widthPic: 200, timeoutMs: 2147483647 }) //上界
+                assert.strict.equal(pngWidth('./a.png'), 200)
+                process.env.FAKE_TEC_MODE = 'exit1'
+                await assert.rejects(execExportPng(fpLay, './a.png', { fpExe, timeoutMs: 60000 }), (err) => err === 'code[1]:\nfake tecplot failed\r\n') //期限內失敗者照原樣
+            }
+            finally {
+                clearTimeout(guard)
+                fs.writeFileSync(fpStop, '', 'utf8')
                 restore()
             }
         })
@@ -871,13 +1245,10 @@ describe('execExportPng', function() {
             assert.strict.equal(pngWidth(fpOut), 300) //修前: 改名失敗被忽略, 仍為200且未拋錯
         })
 
-        it('產出之png無法移至fpOut時throw(fpOut為資料夾)', async function() {
+        it('fpOut為資料夾時throw', async function() {
             let fpOut = path.join(fdRun, 'isFolder.png')
             fs.mkdirSync(fpOut)
-            await assert.rejects(
-                execExportPng(fpLay, fpOut, { fpExe, widthPic: 200 }),
-                /can not move exported png to fpOut/ //修前: 回報成功
-            )
+            await assert.rejects(execExportPng(fpLay, fpOut, { fpExe, widthPic: 200 }), isErrMsg('invalid fpOut: must be a file path'))
             assert.strict.deepEqual(listTemp(fdRun), []) //暫存檔已清
         })
 

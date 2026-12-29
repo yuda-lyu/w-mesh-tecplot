@@ -1,5 +1,8 @@
 import assert from 'assert'
+import fs from 'fs'
+import path from 'path'
 import convertColumn from '../src/convertColumn.mjs'
+import wmt from '../src/WMeshTecplot.mjs'
 
 
 //isErr, 斷言拋出之值為Error且訊息全文相同(訊息規格: 帶參數名與索引, 不回顯輸入值)
@@ -79,8 +82,18 @@ describe('convertColumn', function() {
             assert.deepStrictEqual(r.eles, [{ nodes: [1, 2, 3, 4, 5, 6, 7, 8], mat: 0, type: 0 }])
         })
 
-        it('an empty array gives empty nodes and eles', function() {
-            assert.deepStrictEqual(convertColumn([]), { nodes: [], eles: [] })
+        it('an empty array gives empty nodes and eles, which writeTecplot does not accept', async function() {
+            let r = convertColumn([])
+            assert.deepStrictEqual(r, { nodes: [], eles: [] })
+            let fpOut = path.resolve('./test/_tmp/unit-convertColumn-not-exist/a.dat')
+            await assert.rejects(wmt.writeTecplot({ name: 'n', ...r }, fpOut), isErr('invalid mnes[0].nodes: must be a non-empty array'))
+            assert.ok(!fs.existsSync(path.dirname(fpOut)))
+        })
+
+        it('a value is a double-precision number: a string with more digits gives the nearest one', function() {
+            let r = convertColumn([{ ...mkEle(), x: '9007199254740993', dx: 0, mat: '1.0000000000000001' }])
+            assert.strictEqual(r.nodes[0].x, 9007199254740992)
+            assert.strictEqual(r.nodes[0].mat, 1)
         })
 
     })

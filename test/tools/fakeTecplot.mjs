@@ -7,6 +7,7 @@ import cp from 'child_process'
 //
 //execExportPng以spawn(不經shell)呼叫`<fpExe> -b <lay> -p <mcr>`, Tecplot不在本機時, 以此執行檔模擬批次模式之可觀察行為:
 //  引數檢核(hold模式除外): 須為`-b <lay之絕對路徑且檔案存在> -p <mcr>`, 否則stderr輸出bad args並以離開碼3結束(用以偵測execExportPng是否傳了相對路徑、漏傳旗標)
+//  巨集檢核(png、hang模式): IMAGEWIDTH須為數字、EXPORTFNAME須以單引號括住, 否則stderr輸出bad macro並以離開碼5結束
 //  依環境變數FAKE_TEC_MODE決定行為(於呼叫execExportPng前設定於process.env, 子行程繼承):
 //    png(預設): 讀巨集之IMAGEWIDTH與EXPORTFNAME, 於EXPORTFNAME寫出僅含檔頭之假png(IHDR之寬為IMAGEWIDTH, 高為lay檔案位元組數, 使「同寬但lay內容不同」之輸出可區分), 並於cwd寫batch.log(Info行)
 //    logonly: 不產出png, 於cwd覆寫batch.log(含Info行與2行Err開頭之行, 例如Err: Cannot find font input file), 離開碼0
@@ -15,17 +16,36 @@ import cp from 'child_process'
 //  png模式另可設FAKE_TEC_BARRIER(資料夾)與FAKE_TEC_BARRIER_N: 各替身先於該資料夾登記後, 等到登記數達N才讀巨集與寫png(使N個同時呼叫確定重疊, 不靠時序)
 //    exit1: 離開碼1(stderr輸出一行fake tecplot failed)
 //    hold: 不依巨集, 以FileShare.None鎖住FAKE_TEC_HOLD所指之檔案並於stdout印出locked, 直到FAKE_TEC_STOP所指之檔案出現才離開(模擬舊圖被其他程式開啟中)
+//    hang: 另起一個同執行檔之子行程(hangchild), 該子行程於EXPORTFNAME寫出半份內容並持續開著, 兩者各以FileShare.None開著FAKE_TEC_HANG資料夾內之parent.lock、child.lock(行程結束後才開得了, 供判斷兩行程皆已結束),
+//      直到FAKE_TEC_STOP所指之檔案出現, 才結束子行程並照png模式產出(模擬Tecplot等候授權或對話框而不結束); 等候至多120秒, 不留下永不結束之行程
 let src = `
 using System;
+using System.Diagnostics;
 using System.IO;
 using System.Text;
 using System.Threading;
 using System.Text.RegularExpressions;
 
 public class FakeTecplot {
+    static void WaitStop() {
+        string fpStop = Environment.GetEnvironmentVariable("FAKE_TEC_STOP");
+        DateTime tEnd = DateTime.UtcNow.AddSeconds(120);
+        while (!File.Exists(fpStop) && DateTime.UtcNow < tEnd) { Thread.Sleep(20); }
+    }
     static int Main(string[] args) {
         string mode = Environment.GetEnvironmentVariable("FAKE_TEC_MODE");
         if (mode == null || mode == "") { mode = "png"; }
+        if (mode == "hangchild") {
+            string fdHang = Environment.GetEnvironmentVariable("FAKE_TEC_HANG");
+            using (FileStream fsPng = new FileStream(args[0], FileMode.Create, FileAccess.Write, FileShare.None)) {
+                fsPng.WriteByte(137);
+                fsPng.Flush();
+                using (FileStream fsLock = new FileStream(Path.Combine(fdHang, "child.lock"), FileMode.Create, FileAccess.Write, FileShare.None)) {
+                    WaitStop();
+                }
+            }
+            return 0;
+        }
         if (mode == "hold") {
             string fpHold = Environment.GetEnvironmentVariable("FAKE_TEC_HOLD");
             string fpStop = Environment.GetEnvironmentVariable("FAKE_TEC_STOP");
@@ -70,7 +90,23 @@ public class FakeTecplot {
         string t = File.ReadAllText(args[3]);
         Match mw = Regex.Match(t, "IMAGEWIDTH = (\\\\d+)");
         Match mf = Regex.Match(t, "EXPORTFNAME = '([^']*)'");
-        uint w = uint.Parse(mw.Groups[1].Value);
+        uint w = 0;
+        if (!mf.Success || !mw.Success || !uint.TryParse(mw.Groups[1].Value, out w)) { //不使例外未處理(會跳出系統之錯誤回報視窗)
+            Console.Error.WriteLine("bad macro");
+            return 5;
+        }
+        if (mode == "hang") {
+            ProcessStartInfo psi = new ProcessStartInfo(Process.GetCurrentProcess().MainModule.FileName, "\\"" + mf.Groups[1].Value + "\\"");
+            psi.UseShellExecute = false;
+            psi.CreateNoWindow = true;
+            psi.EnvironmentVariables["FAKE_TEC_MODE"] = "hangchild";
+            using (FileStream fsLock = new FileStream(Path.Combine(Environment.GetEnvironmentVariable("FAKE_TEC_HANG"), "parent.lock"), FileMode.Create, FileAccess.Write, FileShare.None)) {
+                using (Process p = Process.Start(psi)) {
+                    WaitStop();
+                    p.WaitForExit();
+                }
+            }
+        }
         uint h = (uint)new FileInfo(args[1]).Length;
         byte[] b = new byte[33];
         byte[] sig = new byte[] { 137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72, 68, 82 };

@@ -140,7 +140,7 @@
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="WMeshTecplot.mjs.html">WMeshTecplot.mjs</a>, <a href="WMeshTecplot.mjs.html#line351">line 351</a>
+        <a href="WMeshTecplot.mjs.html">WMeshTecplot.mjs</a>, <a href="WMeshTecplot.mjs.html#line355">line 355</a>
     </li></ul></dd>
     
 
@@ -218,6 +218,7 @@
     <dt class="tag-description">Description:</dt>
     <dd class="tag-description"><ul class="dummy"><li><p>將柱狀(box)元素陣列轉換為Tecplot brick所需之節點與元素資料</p>
 <p>各輸入元素以中心點(x、y、z)與長寬高(dx、dy、dz)展開為8個角節點，節點與元素皆帶有材料mat與類型type。</p>
+<p>數字字串以雙精度浮點數表示(有效位數超過者取最接近之值，如'9007199254740993'為9007199254740992)。輸入空陣列所得之空結果不能直接交給writeTecplot寫出(其nodes與eles須為非空陣列)，呼叫端須自行略過</p>
 <p>輸入檢測(同步，無效即throw Error，不回傳部分結果，訊息只帶參數名與索引、不回顯輸入值)：
 (1)eles須為陣列(可為空陣列，回傳空nodes與空eles)，訊息'invalid eles: must be an array'；各元素須為物件，訊息'invalid eles[i]: must be an object'
 (2)各元素之x、y、z、dx、dy、dz須為有效數字(數字或十進位數字字串，去頭尾空白後轉為數字再運算；缺漏、null、NaN、Infinity、非數字字串、布林、物件等無效，缺漏不以0取代)，訊息'invalid eles[i].x: must be a valid number'
@@ -227,7 +228,7 @@
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="convertColumn.mjs.html">convertColumn.mjs</a>, <a href="convertColumn.mjs.html#line24">line 24</a>
+        <a href="convertColumn.mjs.html">convertColumn.mjs</a>, <a href="convertColumn.mjs.html#line26">line 26</a>
     </li></ul></dd>
     
 
@@ -385,13 +386,15 @@
     
     <dt class="tag-description">Description:</dt>
     <dd class="tag-description"><ul class="dummy"><li><p>由來源Tecplot的lay套用內建範本，另存為展示用lay</p>
-<p>視角設定(三軸範圍、旋轉原點、視角位置、角度、視距)由來源lay經parseViewData內部解析後，替換範本內對應佔位符；當type為'slice'時，另由parseSliceData就地移植切片起訖點座標與中間切片數，來源lay缺少者沿用範本預設。三種類型之輸出皆保留範本之縮排、空行與換行(CRLF)，只替換佔位符與切片數值。</p></li></ul></dd>
+<p>視角設定(三軸範圍、旋轉原點、視角位置、角度、視距)由來源lay經parseViewData內部解析後，替換範本內對應佔位符；當type為'slice'時，另由parseSliceData就地移植切片起訖點座標與中間切片數，來源lay缺少者沿用範本預設，來源lay有值而範本沒有對應處者不會寫入輸出，兩者皆於console.log提醒是哪些設定(訊息不含來源lay之路徑)。三種類型之輸出皆保留範本之縮排、空行與換行(CRLF)，只替換佔位符與切片數值。</p>
+<p>四個參數皆先檢測才讀寫，無效即throw Error，不建立任何檔案、不動既有輸出檔，錯誤訊息只帶參數名與種類，不回顯輸入值，如'invalid fpInLay: must be a non-empty string'、'invalid fpInLay: must be an existing file'、&quot;invalid type: must be one of 'mesh', 'hole', 'slice'&quot;。來源lay之視角設定缺少或非有效數字亦throw Error，如'invalid PSIANGLE: must be a valid number'</p>
+<p>輸出檔為整檔取代：先寫入同資料夾之暫存檔，完整寫完才取代，寫入失敗時throw Error而既有輸出檔不變、不留暫存檔；fpOutLay可與fpInLay為同一檔(先讀完才寫)。fpOutLay為指向檔案之連結時，寫入其所指之檔而連結保留</p></li></ul></dd>
     
 
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="convertLay.mjs.html">convertLay.mjs</a>, <a href="convertLay.mjs.html#line31">line 31</a>
+        <a href="convertLay.mjs.html">convertLay.mjs</a>, <a href="convertLay.mjs.html#line83">line 83</a>
     </li></ul></dd>
     
 
@@ -509,7 +512,7 @@
 
             
 
-            <td class="description last"><p>輸入資料集名稱字串，替換範本內{fn}佔位符，逐字寫出(含$&amp;、$$等字樣者亦同)，須為非空字串，否則拋出錯誤</p></td>
+            <td class="description last"><p>輸入資料集名稱字串，替換範本內{fn}佔位符，逐字寫出(含$&amp;、$$等字樣者亦同)，須為非空字串，且不得含單引號、雙引號與控制字元(含換行)，否則拋出錯誤</p></td>
         </tr>
 
     
@@ -557,7 +560,7 @@
 
             
 
-            <td class="description last"><p>輸入另存展示用lay之檔案位置字串</p></td>
+            <td class="description last"><p>輸入另存展示用lay之檔案位置字串，已存在時覆寫，其上層資料夾須已存在，不得為既存資料夾或以'/'、''結尾；Windows上路徑之任一段名稱不得以點或半形空白結尾，亦不得為不帶副檔名之保留名(如nul、con)</p></td>
         </tr>
 
     
@@ -603,7 +606,7 @@
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="parseSliceData.mjs.html">parseSliceData.mjs</a>, <a href="parseSliceData.mjs.html#line18">line 18</a>
+        <a href="parseSliceData.mjs.html">parseSliceData.mjs</a>, <a href="parseSliceData.mjs.html#line19">line 19</a>
     </li></ul></dd>
     
 
@@ -762,14 +765,20 @@
     
     <dt class="tag-description">Description:</dt>
     <dd class="tag-description"><ul class="dummy"><li><p>呼叫Tecplot執行檔執行巨集(*.mcr)，將lay輸出(export)為png圖檔</p>
-<p>Windows上fpOut之路徑有任一段名稱以點或半形空白結尾、或為不帶副檔名之保留名(如nul、con；nul.png可用)者，於執行Tecplot之前throw Error('invalid fpOut: must not contain a name that is reserved on Windows or ends with a dot or space')，既存之此類舊檔不動，不產生任何檔案。</p>
-<p>內部於cwd產生暫存巨集與暫存png(檔名含時間戳與隨機碼，同時呼叫不相撞)，透過Tecplot批次模式產圖後移至fpOut，成敗皆清除cwd之暫存檔。移至fpOut分三步(可跨磁碟)：①複製到fpOut同資料夾之暫存複本(<code>_tecplot_out_*.png</code>，上層資料夾不存在時建立)；②fpOut已存在(檔案)則刪除(覆寫)；③同資料夾內將暫存複本改名為fpOut。①失敗或②失敗(例如舊檔被其他程式鎖住)時throw，舊fpOut不動、暫存複本清除；③失敗(例如fpOut為資料夾)時throw，若舊檔已於②刪除則保留暫存複本(新圖)並於訊息寫明其路徑；以上訊息皆以<code>can not move exported png to fpOut[</code>開頭，暫存複本無法清除時於訊息末寫明其路徑與原因。Tecplot未產出png時throw，訊息以<code>can not export fpOut[</code>開頭，若本次執行有寫入cwd之batch.log，則於其後附<code>, batch.log: </code>與該檔以Err開頭之行(以<code>|</code>串接)。Tecplot啟動失敗或離開碼非0時，原樣reject execProcess回傳之字串。</p></li></ul></dd>
+<p>全部檢測先於建立暫存檔與執行Tecplot，無效即throw Error，不產生任何檔案、不動既有檔，錯誤訊息只帶參數名與種類，不回顯輸入值，依序為：
+(1)fpLay與fpOut須為非空且非純空白字串、不含NUL，訊息如'invalid fpLay: must be a non-empty string'
+(2)fpOut不得為既存資料夾或以'/'、''結尾，訊息'invalid fpOut: must be a file path'；Windows上其路徑之任一段名稱不得以點或半形空白結尾，亦不得為不帶副檔名之保留名(如nul、con；nul.png可用)，訊息'invalid fpOut: must not contain a name that is reserved on Windows or ends with a dot or space'
+(3)fpLay之檔案須存在，訊息'invalid fpLay: must be an existing file'；fpOut與fpLay不得為同一檔(含大小寫不同、經目錄連結者)，訊息'invalid fpOut: must not be the same file as fpLay'
+(4)opt.fpExe決定執行哪支程式，給了而無效者不退回預設，訊息如'invalid opt.fpExe: must be a non-empty string'，檔案不存在為'invalid opt.fpExe: must be an existing file'；opt給了而非一般物件為'invalid opt: must be a readable object'；其餘選項無效時取預設(opt.debug為true時提示)
+(5)工作目錄(cwd)之絕對路徑寫入巨集，不可含單引號與控制字元，訊息'invalid working directory: must not contain a single quote or control characters'</p>
+<p>給了opt.timeoutMs而Tecplot未於期限內結束時，結束所起之程式連同其子行程、清除暫存檔後throw Error('Tecplot did not finish within opt.timeoutMs')，其code為'ETIMEDOUT'，既有fpOut不動；未給時不限時間(Tecplot停住時，如等候授權，本函數亦一直等待)。</p>
+<p>內部於cwd產生暫存巨集與暫存png(檔名含時間戳與隨機碼，同時呼叫不相撞)，透過Tecplot批次模式產圖後移至fpOut，成敗皆清除cwd之暫存檔。移至fpOut分三步(可跨磁碟)：①複製到fpOut同資料夾之暫存複本(<code>_tecplot_out_*.png</code>，上層資料夾不存在時建立)；②fpOut已存在(檔案)則刪除(覆寫)；③同資料夾內將暫存複本改名為fpOut。①失敗或②失敗(例如舊檔被其他程式鎖住)時throw，舊fpOut不動、暫存複本清除；③失敗(例如fpOut於執行期間被換成資料夾)時throw，若舊檔已於②刪除則保留暫存複本(新圖)並於訊息寫明其路徑；以上訊息皆以<code>can not move exported png to fpOut[</code>開頭，暫存複本無法清除時於訊息末寫明其路徑與原因。Tecplot未產出png時throw，訊息以<code>can not export fpOut[</code>開頭，若本次執行有寫入cwd之batch.log，則於其後附<code>, batch.log: </code>與該檔以Err開頭之行(以<code>|</code>串接)。Tecplot啟動失敗或離開碼非0時，原樣reject execProcess回傳之字串。</p></li></ul></dd>
     
 
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="execExportPng.mjs.html">execExportPng.mjs</a>, <a href="execExportPng.mjs.html#line135">line 135</a>
+        <a href="execExportPng.mjs.html">execExportPng.mjs</a>, <a href="execExportPng.mjs.html#line211">line 211</a>
     </li></ul></dd>
     
 
@@ -1013,10 +1022,12 @@
             
                 <td class="default">
                 
+                    <code>'#!MC 1400'</code>
+                
                 </td>
             
 
-            <td class="description last"><p>輸入巨集開頭字串，預設'#!MC 1400'</p></td>
+            <td class="description last"><p>輸入巨集開頭字串，須為非空字串，無效視為未給，預設'#!MC 1400'</p></td>
         </tr>
 
     
@@ -1051,10 +1062,12 @@
             
                 <td class="default">
                 
+                    <code>'C:\\Program Files\\Tecplot\\Tec360 2013R1\\bin\\tec360.exe'</code>
+                
                 </td>
             
 
-            <td class="description last"><p>輸入Tecplot執行檔位置字串，預設'C:\Program Files\Tecplot\Tec360 2013R1\bin\tec360.exe'</p></td>
+            <td class="description last"><p>輸入Tecplot執行檔位置字串，須為既存檔案，給了而無效即throw，預設'C:\Program Files\Tecplot\Tec360 2013R1\bin\tec360.exe'</p></td>
         </tr>
 
     
@@ -1094,7 +1107,127 @@
                 </td>
             
 
-            <td class="description last"><p>輸入輸出圖片寬度數字，預設1000</p></td>
+            <td class="description last"><p>輸入輸出圖片寬度正整數(數字字串亦可)，無效視為未給，預設1000</p></td>
+        </tr>
+
+    
+
+        <tr>
+            
+                <td class="name"><code>timeoutMs</code></td>
+            
+
+            <td class="type">
+            
+                
+<span class="param-type">Number</span>
+
+
+
+            
+            </td>
+
+            
+                <td class="attributes">
+                
+                    &lt;optional><br>
+                
+
+                
+
+                
+                </td>
+            
+
+            
+                <td class="default">
+                
+                    <code>null</code>
+                
+                </td>
+            
+
+            <td class="description last"><p>輸入等候Tecplot結束之毫秒數正整數(數字字串亦可)，1至2147483647，無效視為未給，預設null代表不限時間</p></td>
+        </tr>
+
+    
+
+        <tr>
+            
+                <td class="name"><code>debug</code></td>
+            
+
+            <td class="type">
+            
+                
+<span class="param-type">Boolean</span>
+
+
+
+            
+            </td>
+
+            
+                <td class="attributes">
+                
+                    &lt;optional><br>
+                
+
+                
+
+                
+                </td>
+            
+
+            
+                <td class="default">
+                
+                    <code>false</code>
+                
+                </td>
+            
+
+            <td class="description last"><p>輸入是否於上列視為未給之選項為無效值、或opt含未宣告之鍵時輸出提示布林值，須恰為true才生效，同一鍵每個行程只提示一次，預設false</p></td>
+        </tr>
+
+    
+
+        <tr>
+            
+                <td class="name"><code>funLog</code></td>
+            
+
+            <td class="type">
+            
+                
+<span class="param-type">function</span>
+
+
+
+            
+            </td>
+
+            
+                <td class="attributes">
+                
+                    &lt;optional><br>
+                
+
+                
+
+                
+                </td>
+            
+
+            
+                <td class="default">
+                
+                    <code>null</code>
+                
+                </td>
+            
+
+            <td class="description last"><p>輸入提示之輸出函數，格式為(msg, { fn, reason, key })=&gt;{}，未給則用console.warn，預設null</p></td>
         </tr>
 
     
@@ -1127,7 +1260,7 @@
 
         
 <div class="param-desc">
-    <p>回傳Promise，resolve回傳undefined，reject回傳錯誤(fpOut之名稱不為Windows所接受、未產出png或無法移至fpOut為Error，Tecplot啟動失敗或離開碼非0為字串)</p>
+    <p>回傳Promise，resolve回傳undefined，reject回傳錯誤(輸入無效、逾時、未產出png或無法移至fpOut為Error，Tecplot啟動失敗或離開碼非0為字串)</p>
 </div>
 
 
@@ -1171,7 +1304,7 @@
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="parseSliceData.mjs.html">parseSliceData.mjs</a>, <a href="parseSliceData.mjs.html#line87">line 87</a>
+        <a href="parseSliceData.mjs.html">parseSliceData.mjs</a>, <a href="parseSliceData.mjs.html#line88">line 88</a>
     </li></ul></dd>
     
 
@@ -1266,7 +1399,7 @@
 
             
 
-            <td class="description last"><p>輸入Tecplot的lay檔案位置字串</p></td>
+            <td class="description last"><p>輸入Tecplot的lay檔案位置字串，須為非空且非純空白字串、不含NUL且檔案存在，否則於讀檔前throw Error，如'invalid fpLay: must be a non-empty string'、'invalid fpLay: must be an existing file'</p></td>
         </tr>
 
     
@@ -1330,13 +1463,13 @@
     
     <dt class="tag-description">Description:</dt>
     <dd class="tag-description"><ul class="dummy"><li><p>解析Tecplot的lay，提取展示相關之視角與模型設定</p>
-<p>提取三軸範圍與網格間距(XDETAIL/YDETAIL/ZDETAIL之RANGEMIN、RANGEMAX、GRSPACING)、旋轉原點(ROTATEORIGIN_X/Y/Z)、視角位置(VIEWERPOSITION_X/Y/Z)、視角角度(PSIANGLE、THETAANGLE、ALPHAANGLE)與視距(VIEWWIDTH)共19項；任一欄位非數字即throw。</p></li></ul></dd>
+<p>提取三軸範圍與網格間距(XDETAIL/YDETAIL/ZDETAIL之RANGEMIN、RANGEMAX、GRSPACING)、旋轉原點(ROTATEORIGIN_X/Y/Z)、視角位置(VIEWERPOSITION_X/Y/Z)、視角角度(PSIANGLE、THETAANGLE、ALPHAANGLE)與視距(VIEWWIDTH)共19項；任一欄位缺少或非有效數字(十進位數字字串，如'-1.00689E-020')即throw Error，訊息只帶鍵名、不回顯其值，如'invalid PSIANGLE: must be a valid number'。</p></li></ul></dd>
     
 
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="parseViewData.mjs.html">parseViewData.mjs</a>, <a href="parseViewData.mjs.html#line23">line 23</a>
+        <a href="parseViewData.mjs.html">parseViewData.mjs</a>, <a href="parseViewData.mjs.html#line24">line 24</a>
     </li></ul></dd>
     
 
@@ -1383,7 +1516,7 @@
 
     <h5 class="h5-examples">Example</h5>
     
-    <pre class="prettyprint"><code>let kp = parseViewData('./ttt.lay')// => { XDETAIL_RANGEMIN: ' 159817.886...', ..., VIEWWIDTH: ' 71875.7' }</code></pre>
+    <pre class="prettyprint"><code>let kp = parseViewData('./ttt.lay')// => { XDETAIL_RANGEMIN: '159817.886...', ..., VIEWWIDTH: '71875.7' }</code></pre>
 
 
 
@@ -1430,7 +1563,7 @@
 
             
 
-            <td class="description last"><p>輸入Tecplot的lay檔案位置字串</p></td>
+            <td class="description last"><p>輸入Tecplot的lay檔案位置字串，須為非空且非純空白字串、不含NUL且檔案存在，否則於讀檔前throw Error，如'invalid fpLay: must be a non-empty string'、'invalid fpLay: must be an existing file'</p></td>
         </tr>
 
     
@@ -1456,7 +1589,7 @@
 
         
 <div class="param-desc">
-    <p>回傳視角設定物件，各值為等號後含前導空白之原字串，鍵含XDETAIL_RANGEMIN至VIEWWIDTH共19項</p>
+    <p>回傳視角設定物件，各值為等號後之字串(已去除頭尾空白，寫法照來源lay，不轉為數字)，鍵含XDETAIL_RANGEMIN至VIEWWIDTH共19項</p>
 </div>
 
 
@@ -1737,16 +1870,16 @@
     <dt class="tag-description">Description:</dt>
     <dd class="tag-description"><ul class="dummy"><li><p>輸出數據至Tecplot檔案</p>
 <p>全部檢測(含輸出檔案路徑與各mne之name、nodes、eles內容)先於開檔，無效即throw Error(reject)，不建立任何檔案、不動既有輸出檔，錯誤訊息只帶參數名、索引與種類，不回顯輸入值；檢測順序為(1)mnes形狀、(2)fpOut、(3)起各mne依序，故fpOut與mne皆無效時回fpOut之訊息；各mne之name、nodes、eles只讀取一次，寫出用的即為檢測過之值：
-(1)mnes須為有效物件或陣列，訊息'mnes is not an effective object or array'
+(1)mnes須為非空物件或非空陣列，訊息'invalid mnes: must be a non-empty object or array'
 (2)fpOut須為非空且非純空白字串、不含NUL，不得為既存資料夾或以'/'、''結尾，訊息'invalid fpOut: must be a non-empty string'、'invalid fpOut: must be a non-blank string'、'invalid fpOut: must not contain a NUL character'、'invalid fpOut: must be a file path'；Windows上路徑之任一段名稱不得以點或半形空白結尾，亦不得為不帶副檔名之保留名(如nul、con；nul.txt可用)，訊息'invalid fpOut: must not contain a name that is reserved on Windows or ends with a dot or space'
-(3)各mne之name須為有效字串(訊息'invalid name')，且不得含雙引號、反斜線與控制字元(含換行)，否則會破壞ZONE列，訊息'invalid mnes[i].name: must be a single-line string without double quotes, backslashes or control characters'(Tecplot文字之跳脫規則無法於本機驗證，故拒收而不跳脫)
-(4)各mne之nodes與eles須為有效陣列，訊息'nodes is not an effective array'、'eles is not an effective array'
-(5)各node之x、y、z須為有效數字(數字或十進位數字字串，去頭尾空白後轉為數字再寫出；缺漏、null、NaN、Infinity、非數字字串、布林、物件等無效，缺漏不以0取代，null不得使欄位消失而錯位)，訊息'invalid mnes[i].nodes[j].x: must be a valid number'
+(3)各mne之name須為非空字串(訊息'invalid mnes[i].name: must be a non-empty string')，且不得含雙引號、反斜線與控制字元(含換行)，否則會破壞ZONE列，訊息'invalid mnes[i].name: must be a single-line string without double quotes, backslashes or control characters'(Tecplot文字之跳脫規則無法於本機驗證，故拒收而不跳脫)
+(4)各mne之nodes與eles須為非空陣列，訊息'invalid mnes[i].nodes: must be a non-empty array'、'invalid mnes[i].eles: must be a non-empty array'(convertColumn對空陣列所回之空結果亦拒收，呼叫端須自行略過)
+(5)各node之x、y、z須為有效數字(數字或十進位數字字串，去頭尾空白後轉為數字再寫出，以雙精度浮點數表示，有效位數超過者寫出最接近之值；缺漏、null、NaN、Infinity、非數字字串、布林、物件等無效，缺漏不以0取代，null不得使欄位消失而錯位)，訊息'invalid mnes[i].nodes[j].x: must be a valid number'
 (6)各node之mat、type缺漏(undefined)時寫入0，有給則須為有效數字(數字字串轉為數字再寫出)，訊息'invalid mnes[i].nodes[j].mat: must be a valid number'
 (7)各ele之nodes須為8個節點編號之一般陣列(缺漏、個數不符、型別化陣列如Int32Array皆無效)，各節點編號須為1至該mne之節點數之整數(整數字串亦可)，訊息'invalid mnes[i].eles[j].nodes: must be an array of 8 node numbers'、'invalid mnes[i].eles[j].nodes[k]: must be a node number (an integer from 1 to the number of nodes)'</p>
 <p>輸入多個物件時，各物件依序寫成同一檔案內之各個ZONE。</p>
-<p>整檔取代：先寫入同資料夾之暫存檔(檔名以輸出檔名起首〔過長者截短〕，副檔名為.tmp)，完整寫完並關閉後才以rename取代輸出檔，寫入失敗(含寫入階段之同步例外)或取代失敗則結束串流並刪除暫存檔，輸出檔維持原狀(原有內容或不存在)，不截斷既有檔、不留半份檔案，且寫入串流必結束；故fpOut為連結(符號連結、junction)時無法取代，會reject</p>
-<p>寫入(I/O)失敗時reject帶code之Error(wsemi之fs系函數所回報，如code為'ENOENT'、'EPERM'；fpOut為連結者code為'EINVAL')，訊息不帶輸入值；檢測失敗時reject Error</p></li></ul></dd>
+<p>整檔取代：先寫入同資料夾之暫存檔(檔名以輸出檔名起首〔過長者截短，含暫存檔名不接受之字元者不帶此前綴〕，副檔名為.tmp)，完整寫完並關閉後才以rename取代輸出檔，寫入失敗(含寫入階段之同步例外)或取代失敗則結束串流並刪除暫存檔，輸出檔維持原狀(原有內容或不存在)，不截斷既有檔、不留半份檔案，且寫入串流必結束；故fpOut為連結(符號連結、junction)時無法取代，會reject</p>
+<p>寫入(I/O)失敗時reject帶code之Error(wsemi之fs系函數所回報，如code為'ENOENT'、'EPERM'；fpOut為連結者code為'EINVAL')，訊息不帶輸入值；檢測失敗時reject Error；輸入資料之存取器(getter)於寫入階段拋錯者，以其所拋之值原樣reject(不論何值，含null與undefined)</p></li></ul></dd>
     
 
     
@@ -1967,7 +2100,7 @@
 
         
 <div class="param-desc">
-    <p>回傳Promise，resolve回傳undefined(檔案已寫完且已取代輸出檔)，reject回傳Error</p>
+    <p>回傳Promise，resolve回傳undefined(檔案已寫完且已取代輸出檔)，reject回傳Error(唯輸入資料之存取器所拋之值原樣回傳)</p>
 </div>
 
 
@@ -2009,7 +2142,7 @@
 <br class="clear">
 
 <footer>
-    Documentation generated by <a href="https://github.com/jsdoc3/jsdoc">JSDoc 4.0.5</a> on Mon Dec 28 2026 08:46:01 GMT+0800 (台北標準時間) using the <a href="https://github.com/clenemt/docdash">docdash</a> theme.
+    Documentation generated by <a href="https://github.com/jsdoc3/jsdoc">JSDoc 4.0.5</a> on Wed Dec 30 2026 05:02:35 GMT+0800 (台北標準時間) using the <a href="https://github.com/clenemt/docdash">docdash</a> theme.
 </footer>
 
 <script>prettyPrint();</script>

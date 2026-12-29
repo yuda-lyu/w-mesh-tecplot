@@ -2,6 +2,15 @@
 
 本檔為執行工作時特有之累積經驗,留給後續之嘗試、執行與判斷,由agent自行編列、擴充與維護.
 
+## 外部審查四件之修正(mt1814,2026-12-30)
+
+- **成敗不可由錯誤值推得**:`let err = null; try {…} catch (e) { err = e }; if (err !== null)` 於 `e` 為 `null`、`undefined` 時判為成功。使用端資料之存取器、注入之串流皆可拋任何值。改以布林旗標記錄;測試以 `null`、`undefined`、`0`、`''`、`false`、`NaN`、Error 七種值各跑一次,且斷言「reject 之值就是所拋之值」。
+- **wsemi `isearr` 對只有一個無效元素之陣列回 false**(`[null]`、`[{}]`、`['']`),與多元素時不同;要「非空陣列」就用 `Array.isArray` 加長度,元素另驗。
+- **以拿掉檢查驗測試時,「存活」可能是下一層也擋得住**:`convertLay` 拿掉保留名檢查後仍全綠,因 `fsWriteTextAtomic` 以相同訊息拒絕;差別在「先於讀取來源 lay」,故該案之來源 lay 改為無法解析者,順序一變訊息即不同。
+- **測「逾時」不等真實時間**:`node:test` 之 `mock.timers` 只換 `setTimeout`,推進到期前 1 毫秒斷言未結束、再推 1 毫秒斷言已拒絕;行程與檔案皆真實,等候條件用事先存下之真實 `setTimeout`。「行程連同子行程已結束」以兩者各自獨占之鎖檔能否開啟判定,不查行程清單。替身須有自行結束之上限與放行檔,否則測試於舊版(無時限)失敗後留下行程,並使收尾刪不掉資料夾。
+- **工作目錄含特殊字元**之案以子行程之 `cwd` 驗(`test/tools/runExportPng.mjs`),不在測試行程內 `chdir` 到該夾。
+- **指引文件之拆分工具要求備份夾在套件之外**,與「臨時檔只放套件內之 `tmp/`」衝突時,可自寫只搬移之腳本(字樣依該工具),再以其核對工具獨立驗證。
+
 ## writeTecplot 等之輸入檢測與寫出安全(第 916 項,2026-12-06)
 
 - **wsemi 串流寫入器之行為**(`fsBuildWriteStreamText`,實測):`create(fp)` 即以 `'w'` 開檔(截斷既有檔),每次 `write` 附加 `'\n'`,`create` 回傳之 Promise 於結束時 resolve `undefined`、失敗時 reject 說明**字串**(非 `Error`)。故「先驗後開」必須在 `create` 之前完成;失敗不截斷既有檔只能寫暫存檔再改名(`fsRenameFileSafe(tmp, 目標, { overwrite: true })`,目標為連結時它拒收)。`bdw.end()` 回傳之 Promise 須與 `create` 之 Promise 都等到,才算串流已關閉,之後才可改名(Windows 上未關閉即改名會失敗)。

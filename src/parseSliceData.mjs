@@ -2,6 +2,7 @@ import fs from 'fs'
 import get from 'lodash-es/get.js'
 import each from 'lodash-es/each.js'
 import sep from 'wsemi/src/sep.mjs'
+import chkFpIn from './_chkFpIn.mjs'
 
 
 /**
@@ -76,7 +77,7 @@ let eachSliceValue = (vs, fun) => {
  *
  * 容錯設計：僅回傳實際解析到的鍵，來源lay未設定者不納入(與parseViewData之嚴格throw不同)。
  *
- * @param {String} fpLay 輸入Tecplot的lay檔案位置字串
+ * @param {String} fpLay 輸入Tecplot的lay檔案位置字串，須為非空且非純空白字串、不含NUL且檔案存在，否則於讀檔前throw Error，如'invalid fpLay: must be a non-empty string'、'invalid fpLay: must be an existing file'
  * @return {Object} 回傳切片設定物件，各值為trim後字串，鍵如SLICE2_START_X、SLICE2_NUMINTER
  * @example
  *
@@ -85,6 +86,13 @@ let eachSliceValue = (vs, fun) => {
  *
  */
 let parseSliceData = (fpLay) => {
+
+    //check
+    let msg = chkFpIn(fpLay, 'fpLay')
+    if (msg !== '') {
+        throw new Error(msg)
+    }
+
     let c = fs.readFileSync(fpLay, 'utf8')
     let vs = sep(c, '\n')
     let r = {}

@@ -53,8 +53,8 @@ import size from 'lodash-es/size.js'
 import join from 'lodash-es/join.js'
 import isestr from 'wsemi/src/isestr.mjs'
 import iseobj from 'wsemi/src/iseobj.mjs'
-import isearr from 'wsemi/src/isearr.mjs'
 import isarr from 'wsemi/src/isarr.mjs'
+import isarr1 from 'wsemi/src/isarr1.mjs'
 import isenum from 'wsemi/src/isenum.mjs'
 import iseint from 'wsemi/src/iseint.mjs'
 import chkPath from 'wsemi/src/chkPath.mjs'
@@ -97,29 +97,29 @@ async function readTecplot(fpDat, name, fpOut) {
 }
 
 
-//檢測單一mne(於開檔前, 無效即throw Error; 訊息只帶參數名、索引與種類, 不回顯輸入值; 先前既有之三則訊息維持原文), 回傳已檢測之{ name, nodes, eles }供寫出時使用(name、nodes、eles各只讀取一次)
+//檢測單一mne(於開檔前, 無效即throw Error; 訊息只帶參數名、索引與種類, 不回顯輸入值), 回傳已檢測之{ name, nodes, eles }供寫出時使用(name、nodes、eles各只讀取一次)
 function chkMne(mne, i) {
     let nm = `mnes[${i}]`
 
     //name, 須為有效字串, 且不得含會破壞ZONE列之字元
     let name = get(mne, 'name', '')
     if (!isestr(name)) {
-        throw new Error(`invalid name`)
+        throw new Error(`invalid ${nm}.name: must be a non-empty string`)
     }
     if (RE_BAD_NAME.test(name)) {
         throw new Error(`invalid ${nm}.name: must be a single-line string without double quotes, backslashes or control characters`)
     }
 
-    //nodes
+    //nodes, 非空陣列以isarr1判定, 不用isearr: 其對只有一個元素而該元素為null、{}、''等之陣列回false, 會把「元素無效」誤報為「不是陣列」
     let nodes = get(mne, 'nodes', [])
-    if (!isearr(nodes)) {
-        throw new Error(`nodes is not an effective array`)
+    if (!isarr1(nodes)) {
+        throw new Error(`invalid ${nm}.nodes: must be a non-empty array`)
     }
 
     //eles
     let eles = get(mne, 'eles', [])
-    if (!isearr(eles)) {
-        throw new Error(`eles is not an effective array`)
+    if (!isarr1(eles)) {
+        throw new Error(`invalid ${nm}.eles: must be a non-empty array`)
     }
 
     //nd, ne
@@ -163,24 +163,24 @@ function chkMne(mne, i) {
  * 輸出數據至Tecplot檔案
  *
  * 全部檢測(含輸出檔案路徑與各mne之name、nodes、eles內容)先於開檔，無效即throw Error(reject)，不建立任何檔案、不動既有輸出檔，錯誤訊息只帶參數名、索引與種類，不回顯輸入值；檢測順序為(1)mnes形狀、(2)fpOut、(3)起各mne依序，故fpOut與mne皆無效時回fpOut之訊息；各mne之name、nodes、eles只讀取一次，寫出用的即為檢測過之值：
- * (1)mnes須為有效物件或陣列，訊息'mnes is not an effective object or array'
+ * (1)mnes須為非空物件或非空陣列，訊息'invalid mnes: must be a non-empty object or array'
  * (2)fpOut須為非空且非純空白字串、不含NUL，不得為既存資料夾或以'/'、'\'結尾，訊息'invalid fpOut: must be a non-empty string'、'invalid fpOut: must be a non-blank string'、'invalid fpOut: must not contain a NUL character'、'invalid fpOut: must be a file path'；Windows上路徑之任一段名稱不得以點或半形空白結尾，亦不得為不帶副檔名之保留名(如nul、con；nul.txt可用)，訊息'invalid fpOut: must not contain a name that is reserved on Windows or ends with a dot or space'
- * (3)各mne之name須為有效字串(訊息'invalid name')，且不得含雙引號、反斜線與控制字元(含換行)，否則會破壞ZONE列，訊息'invalid mnes[i].name: must be a single-line string without double quotes, backslashes or control characters'(Tecplot文字之跳脫規則無法於本機驗證，故拒收而不跳脫)
- * (4)各mne之nodes與eles須為有效陣列，訊息'nodes is not an effective array'、'eles is not an effective array'
- * (5)各node之x、y、z須為有效數字(數字或十進位數字字串，去頭尾空白後轉為數字再寫出；缺漏、null、NaN、Infinity、非數字字串、布林、物件等無效，缺漏不以0取代，null不得使欄位消失而錯位)，訊息'invalid mnes[i].nodes[j].x: must be a valid number'
+ * (3)各mne之name須為非空字串(訊息'invalid mnes[i].name: must be a non-empty string')，且不得含雙引號、反斜線與控制字元(含換行)，否則會破壞ZONE列，訊息'invalid mnes[i].name: must be a single-line string without double quotes, backslashes or control characters'(Tecplot文字之跳脫規則無法於本機驗證，故拒收而不跳脫)
+ * (4)各mne之nodes與eles須為非空陣列，訊息'invalid mnes[i].nodes: must be a non-empty array'、'invalid mnes[i].eles: must be a non-empty array'(convertColumn對空陣列所回之空結果亦拒收，呼叫端須自行略過)
+ * (5)各node之x、y、z須為有效數字(數字或十進位數字字串，去頭尾空白後轉為數字再寫出，以雙精度浮點數表示，有效位數超過者寫出最接近之值；缺漏、null、NaN、Infinity、非數字字串、布林、物件等無效，缺漏不以0取代，null不得使欄位消失而錯位)，訊息'invalid mnes[i].nodes[j].x: must be a valid number'
  * (6)各node之mat、type缺漏(undefined)時寫入0，有給則須為有效數字(數字字串轉為數字再寫出)，訊息'invalid mnes[i].nodes[j].mat: must be a valid number'
  * (7)各ele之nodes須為8個節點編號之一般陣列(缺漏、個數不符、型別化陣列如Int32Array皆無效)，各節點編號須為1至該mne之節點數之整數(整數字串亦可)，訊息'invalid mnes[i].eles[j].nodes: must be an array of 8 node numbers'、'invalid mnes[i].eles[j].nodes[k]: must be a node number (an integer from 1 to the number of nodes)'
  *
  * 輸入多個物件時，各物件依序寫成同一檔案內之各個ZONE。
  *
- * 整檔取代：先寫入同資料夾之暫存檔(檔名以輸出檔名起首〔過長者截短〕，副檔名為.tmp)，完整寫完並關閉後才以rename取代輸出檔，寫入失敗(含寫入階段之同步例外)或取代失敗則結束串流並刪除暫存檔，輸出檔維持原狀(原有內容或不存在)，不截斷既有檔、不留半份檔案，且寫入串流必結束；故fpOut為連結(符號連結、junction)時無法取代，會reject
+ * 整檔取代：先寫入同資料夾之暫存檔(檔名以輸出檔名起首〔過長者截短，含暫存檔名不接受之字元者不帶此前綴〕，副檔名為.tmp)，完整寫完並關閉後才以rename取代輸出檔，寫入失敗(含寫入階段之同步例外)或取代失敗則結束串流並刪除暫存檔，輸出檔維持原狀(原有內容或不存在)，不截斷既有檔、不留半份檔案，且寫入串流必結束；故fpOut為連結(符號連結、junction)時無法取代，會reject
  *
- * 寫入(I/O)失敗時reject帶code之Error(wsemi之fs系函數所回報，如code為'ENOENT'、'EPERM'；fpOut為連結者code為'EINVAL')，訊息不帶輸入值；檢測失敗時reject Error
+ * 寫入(I/O)失敗時reject帶code之Error(wsemi之fs系函數所回報，如code為'ENOENT'、'EPERM'；fpOut為連結者code為'EINVAL')，訊息不帶輸入值；檢測失敗時reject Error；輸入資料之存取器(getter)於寫入階段拋錯者，以其所拋之值原樣reject(不論何值，含null與undefined)
  *
  * @param {Object|Array} mnes 輸入數據物件或陣列，輸入物件須包含name、nodes、eles，輸入陣列時則各元素為物件(name、nodes、eles)，nodes各元素為{x,y,z,mat,type}，eles各元素為{nodes}(8個節點編號，1開頭)
  * @param {String} fpOut 輸入儲存檔案位置字串
  * @param {Object} [opt={}] 輸入設定物件，預設{}(目前未使用)
- * @return {Promise} 回傳Promise，resolve回傳undefined(檔案已寫完且已取代輸出檔)，reject回傳Error
+ * @return {Promise} 回傳Promise，resolve回傳undefined(檔案已寫完且已取代輸出檔)，reject回傳Error(唯輸入資料之存取器所拋之值原樣回傳)
  * @example
  *
  * let name = 'abc'
@@ -228,8 +228,8 @@ async function writeTecplot(mnes, fpOut, opt = {}) {
     // `
 
     //check
-    if (!iseobj(mnes) &amp;&amp; !isearr(mnes)) {
-        throw new Error(`mnes is not an effective object or array`)
+    if (!iseobj(mnes) &amp;&amp; !isarr1(mnes)) {
+        throw new Error(`invalid mnes: must be a non-empty object or array`)
     }
     if (iseobj(mnes)) {
         mnes = [mnes]
@@ -332,7 +332,9 @@ async function writeTecplot(mnes, fpOut, opt = {}) {
     }
 
     //write, 內容已由chkMne檢測; 寫入階段若仍同步拋錯(如串流之write同步拋錯)亦不使例外直接跳出, 改走下方同一條清理路徑(結束串流、刪除暫存檔、再拋出)
-    let err = null
+    //  bErr記是否失敗, 不以err之值判斷: 拋出之值可為null、undefined等(如輸入之存取器所拋), 以值判斷會把寫了一半之檔當成完成而取代輸出檔
+    let bErr = false
+    let err
     try {
         bdw.write(head)
         each(ps, (p) => {
@@ -340,6 +342,7 @@ async function writeTecplot(mnes, fpOut, opt = {}) {
         })
     }
     catch (e) {
+        bErr = true
         err = e
     }
 
@@ -352,14 +355,15 @@ async function writeTecplot(mnes, fpOut, opt = {}) {
         await pm
     }
     catch (e) {
-        if (err === null) {
+        if (!bErr) {
+            bErr = true
             err = e
         }
     }
     await pmEnd
 
     //寫入失敗, 刪除暫存檔(輸出檔不動)
-    if (err !== null) {
+    if (bErr) {
         fsDeleteFileSafe(fpTmp)
         throw err
     }
@@ -416,7 +420,7 @@ export default WMeshTecplot
 <br class="clear">
 
 <footer>
-    Documentation generated by <a href="https://github.com/jsdoc3/jsdoc">JSDoc 4.0.5</a> on Mon Dec 28 2026 08:46:01 GMT+0800 (台北標準時間) using the <a href="https://github.com/clenemt/docdash">docdash</a> theme.
+    Documentation generated by <a href="https://github.com/jsdoc3/jsdoc">JSDoc 4.0.5</a> on Wed Dec 30 2026 05:02:35 GMT+0800 (台北標準時間) using the <a href="https://github.com/clenemt/docdash">docdash</a> theme.
 </footer>
 
 <script>prettyPrint();</script>

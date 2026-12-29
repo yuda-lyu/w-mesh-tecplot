@@ -234,11 +234,11 @@ describe('write', function() {
 
     })
 
-    describe('invalid mnes, name, nodes, eles (existing messages are kept, now raised before any file is opened)', function() {
+    describe('invalid mnes, name, nodes, eles: rejected with the parameter name and the index, before any file is opened', function() {
 
-        it('mnes is not an effective object or array', async function() {
+        it('mnes is not a non-empty object or array', async function() {
             for (let v of [null, undefined, 5, 'abc', true, [], {}]) {
-                await wantReject(v, 'mnes is not an effective object or array')
+                await wantReject(v, 'invalid mnes: must be a non-empty object or array')
             }
         })
 
@@ -246,34 +246,54 @@ describe('write', function() {
             for (let v of [undefined, null, '', 5, true, {}, ['a']]) {
                 let mne = mkMne('n')
                 mne.name = v
-                await wantReject(mne, 'invalid name')
+                await wantReject(mne, 'invalid mnes[0].name: must be a non-empty string')
             }
             let mne = mkMne('n')
             delete mne.name
-            await wantReject(mne, 'invalid name')
-            await wantReject([mkMne('n'), mne], 'invalid name') //第2筆無效時, 第1筆不得已寫出
+            await wantReject(mne, 'invalid mnes[0].name: must be a non-empty string')
+            await wantReject([mkMne('n'), mne], 'invalid mnes[1].name: must be a non-empty string') //第2筆無效時, 第1筆不得已寫出
         })
 
-        it('nodes is not an effective array', async function() {
-            for (let v of [undefined, null, [], 'abc', 5, {}]) {
+        it('nodes is not a non-empty array', async function() {
+            for (let v of [undefined, null, [], 'abc', 5, {}, { length: 1, 0: { x: 0, y: 0, z: 0 } }]) {
                 let mne = mkMne('n')
                 mne.nodes = v
-                await wantReject(mne, 'nodes is not an effective array')
+                await wantReject(mne, 'invalid mnes[0].nodes: must be a non-empty array')
             }
             let mne = mkMne('n')
             delete mne.nodes
-            await wantReject([mkMne('n'), mne], 'nodes is not an effective array')
+            await wantReject([mkMne('n'), mne], 'invalid mnes[1].nodes: must be a non-empty array')
         })
 
-        it('eles is not an effective array', async function() {
-            for (let v of [undefined, null, [], 'abc', 5, {}]) {
+        it('eles is not a non-empty array', async function() {
+            for (let v of [undefined, null, [], 'abc', 5, {}, { length: 1, 0: { nodes: [1, 2, 3, 4, 5, 6, 7, 8] } }]) {
                 let mne = mkMne('n')
                 mne.eles = v
-                await wantReject(mne, 'eles is not an effective array')
+                await wantReject(mne, 'invalid mnes[0].eles: must be a non-empty array')
             }
             let mne = mkMne('n')
             delete mne.eles
-            await wantReject([mkMne('n'), mne], 'eles is not an effective array')
+            await wantReject([mkMne('n'), mne], 'invalid mnes[1].eles: must be a non-empty array')
+        })
+
+        //只有一個元素而該元素無效(null、{}、[]、''、undefined、空位)時, 訊息與多個元素時相同(指出是哪一個), 不誤報為「不是陣列」
+        it('an array whose only element is invalid gets the message with the index, the same as an array of several elements', async function() {
+            let empties = [[null], [undefined], [{}], [[]], [''], new Array(1)]
+            for (let v of empties) {
+                await wantReject(v, 'invalid mnes[0].name: must be a non-empty string')
+
+                let mne = mkMne('n')
+                mne.nodes = v
+                await wantReject(mne, 'invalid mnes[0].nodes[0].x: must be a valid number')
+                mne.nodes = [...v, ...mkMne('n').nodes]
+                await wantReject(mne, 'invalid mnes[0].nodes[0].x: must be a valid number')
+
+                mne = mkMne('n')
+                mne.eles = v
+                await wantReject(mne, 'invalid mnes[0].eles[0].nodes: must be an array of 8 node numbers')
+                mne.eles = [...v, ...mkMne('n').eles]
+                await wantReject(mne, 'invalid mnes[0].eles[0].nodes: must be an array of 8 node numbers')
+            }
         })
 
     })
@@ -373,6 +393,18 @@ describe('write', function() {
             }
             await wmt.writeTecplot(mne, fp)
             assert.strictEqual(rd(fp), `${HEAD}\nZONE T="m",N=2, E=1, F=fepoint, ET=brick\n12 1000 10 2 -0.5\n7 0.5 5 100 0.03\n1 2 1 2 1 2 1 2\n`)
+        })
+
+        it('the number is a double-precision number: a string with more digits is written as the nearest one', async function() {
+            let fd = mkd()
+            let fp = path.join(fd, 'a.dat')
+            let mne = {
+                name: 'm',
+                nodes: [{ x: '9007199254740993', y: '1.0000000000000001', z: '0.1234567890123456789', mat: '4.00000000000000000001', type: 0 }],
+                eles: [{ nodes: [1, 1, 1, 1, 1, 1, 1, 1] }],
+            }
+            await wmt.writeTecplot(mne, fp)
+            assert.strictEqual(rd(fp), `${HEAD}\nZONE T="m",N=1, E=1, F=fepoint, ET=brick\n9007199254740992 1 0.12345678901234568 4 0\n1 1 1 1 1 1 1 1\n`)
         })
 
     })
@@ -491,7 +523,7 @@ describe('write', function() {
 
             //mnes形狀最先: mnes無效時不論fpOut為何, 回mnes之訊息
             let r = await run(null, '')
-            isErr('mnes is not an effective object or array')(r.err)
+            isErr('invalid mnes: must be a non-empty object or array')(r.err)
         })
 
         it('an existing folder, or a path ending with a separator', async function() {
@@ -614,6 +646,127 @@ describe('write', function() {
             assert.strictEqual(streams.length, 1)
             for (let s of streams) {
                 assert.ok(s.closed, 'a stream is left open')
+            }
+        })
+
+        //寫入階段拋出(或串流拒絕)之值可為任何值(輸入之存取器由呼叫端提供), 不得以「錯誤值是否為null」判斷有無失敗: 為null、undefined等值時亦須拒絕、保留舊檔、刪除暫存檔
+        it('whatever value is thrown while writing (null, undefined, 0, "", false, NaN, an Error), the call rejects with it and keeps the old target', async function() {
+            let ERR = new Error('thrown by the input')
+            for (let v of [null, undefined, 0, '', false, NaN, 'abc', ERR]) {
+                let fd = mkd()
+                let fp = path.join(fd, 'a.dat')
+                fs.writeFileSync(fp, 'OLD CONTENT\n')
+                let mne = mkMne('n')
+                let x = mne.nodes[2].x
+                let reads = 0
+                Object.defineProperty(mne.nodes[2], 'x', {
+                    get() {
+                        reads++
+                        if (reads === 1) {
+                            return x //檢測時為有效值
+                        }
+                        throw v //寫出時拋出
+                    },
+                })
+                let r = await wmt.writeTecplot(mne, fp).then(() => ({ ok: true }), (e) => ({ ok: false, e }))
+                assert.strictEqual(reads, 2, 'the value is thrown in the writing stage')
+                assert.strictEqual(r.ok, false, `should reject: ${String(v)}`)
+                assert.ok(Object.is(r.e, v), `should reject with the thrown value: ${String(v)}`)
+                assert.strictEqual(rd(fp), 'OLD CONTENT\n', String(v))
+                assert.deepStrictEqual(ls(fd), ['a.dat'], String(v))
+            }
+        })
+
+        it('a stream that fails with undefined or null is a failure too', async function() {
+            for (let v of [undefined, null, new Error('stream failure')]) {
+                let fd = mkd()
+                let fp = path.join(fd, 'a.dat')
+                fs.writeFileSync(fp, 'OLD CONTENT\n')
+                let createWriteStream = fs.createWriteStream
+                let emitted = 0
+                fs.createWriteStream = function(fpw, opt) {
+                    let s = createWriteStream.call(this, fpw, opt)
+                    s.once('open', () => {
+                        emitted++
+                        s.emit('error', v)
+                    })
+                    return s
+                }
+                let r
+                try {
+                    r = await wmt.writeTecplot(mkMne('n'), fp).then(() => ({ ok: true }), () => ({ ok: false }))
+                }
+                finally {
+                    fs.createWriteStream = createWriteStream
+                }
+                assert.strictEqual(emitted, 1)
+                assert.strictEqual(r.ok, false, String(v))
+                assert.strictEqual(rd(fp), 'OLD CONTENT\n', String(v))
+                assert.deepStrictEqual(ls(fd), ['a.dat'], String(v))
+            }
+        })
+
+        it('an error thrown while writing wins over a later stream error', async function() {
+            let fd = mkd()
+            let fp = path.join(fd, 'a.dat')
+            fs.writeFileSync(fp, 'OLD CONTENT\n')
+            let createWriteStream = fs.createWriteStream
+            let emitted = 0
+            fs.createWriteStream = function(fpw, opt) {
+                let s = createWriteStream.call(this, fpw, opt)
+                s.once('open', () => {
+                    emitted++
+                    s.emit('error', new Error('later stream failure'))
+                })
+                return s
+            }
+            let mne = mkMne('n')
+            let reads = 0
+            Object.defineProperty(mne.nodes[2], 'x', {
+                get() {
+                    reads++
+                    if (reads === 1) {
+                        return 1
+                    }
+                    throw null // eslint-disable-line no-throw-literal
+                },
+            })
+            let r
+            try {
+                r = await wmt.writeTecplot(mne, fp).then(() => ({ ok: true }), (e) => ({ ok: false, e }))
+            }
+            finally {
+                fs.createWriteStream = createWriteStream
+            }
+            assert.strictEqual(emitted, 1)
+            assert.strictEqual(r.ok, false)
+            assert.strictEqual(r.e, null) //先發生者為準
+            assert.strictEqual(rd(fp), 'OLD CONTENT\n')
+            assert.deepStrictEqual(ls(fd), ['a.dat'])
+        })
+
+        it('a target name with a character that is not accepted in the temporary name is written, the temporary name has no prefix then', async function() {
+            let createWriteStream = fs.createWriteStream
+            for (let [name, pre] of [['a\x7fb.dat', false], ['ab.dat', true]]) { //'ab.dat'為對照
+                let fd = mkd()
+                let fp = path.join(fd, name)
+                let tmps = []
+                fs.createWriteStream = function(fpw, opt) {
+                    tmps.push(String(fpw))
+                    return createWriteStream.call(this, fpw, opt)
+                }
+                try {
+                    await wmt.writeTecplot(mkMne('n'), fp)
+                }
+                finally {
+                    fs.createWriteStream = createWriteStream
+                }
+                assert.strictEqual(rd(fp), expectSample('n'))
+                assert.deepStrictEqual(ls(fd), [name])
+                assert.strictEqual(tmps.length, 1)
+                assert.strictEqual(path.dirname(tmps[0]), path.resolve(fd))
+                assert.strictEqual(path.basename(tmps[0]).startsWith('a'), pre, path.basename(tmps[0]))
+                assert.ok(tmps[0].endsWith('.tmp'))
             }
         })
 
