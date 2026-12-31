@@ -178,6 +178,10 @@ function* genLines(ds) {
 }
 
 
+//讓出事件圈一次
+let nextTurn = () => new Promise((resolve) => setImmediate(resolve))
+
+
 /**
  * 輸出數據至Tecplot檔案
  *
@@ -298,8 +302,25 @@ async function writeTecplot(mnes, fpOut, opt = {}) {
     //create
     let pm = bdw.create(fpTmp)
 
-    //write, 每累積CHUNK個字元才寫入一次, 待寫之內容達上限者等其寫出再續: 逐行寫入會為每一行各留一筆待寫之紀錄, 不等候則整份輸出都留在記憶體
+    //bFail, 串流是否已失敗
+    let bFail = false
+    pm.catch(() => {
+        bFail = true
+    })
+
+    //put, 寫入一段文字, 前一段寫出後才寫入, 故待寫之內容至多一段; 回傳可否續寫, 串流已失敗者為false(其write不動作亦不拋錯)
+    //  於寫入之前(而非之後)等候, 使組成下一段與寫出前一段同時進行: 寫入後即等候者, 磁碟較慢時耗時為兩者相加
+    //  drain於不須等候時(前次write回true, 待寫量未達串流之上限)立即落定, 故另讓出事件圈: ①否則組成全部內容期間, 計時器與其他工作皆得不到執行 ②串流失敗時drain之落定早於pm之拒絕, 讓出之後才看得到bFail
+    let put = async (c) => {
+        await bdw.drain()
+        await nextTurn()
+        bdw.write(c)
+        return !bFail
+    }
+
+    //write, 每累積CHUNK個字元才寫入一次: 逐行寫入會為每一行各留一筆待寫之紀錄, 不等候則整份輸出都留在記憶體
     //  等候期間讓出事件圈, 故於第一次等候之前(與呼叫同一輪)先以copyMne複製全部數值
+    //  串流已失敗者不再組成其餘內容(不離開即空轉至全部組完), 錯誤由下方之await pm取得
     //  寫入階段若同步拋錯(如輸入之存取器、串流之write)亦不使例外直接跳出, 改走下方同一條清理路徑(結束串流、刪除暫存檔、再拋出)
     //  bErr記是否失敗, 不以err之值判斷: 拋出之值可為null、undefined等(如輸入之存取器所拋), 以值判斷會把寫了一半之檔當成完成而取代輸出檔
     let bErr = false
@@ -314,13 +335,13 @@ async function writeTecplot(mnes, fpOut, opt = {}) {
                 let c = join(ts, '\n')
                 ts = []
                 n = 0
-                if (!bdw.write(c)) {
-                    await bdw.drain()
+                if (!await put(c)) {
+                    break
                 }
             }
         }
         if (n > 0) {
-            bdw.write(join(ts, '\n'))
+            await put(join(ts, '\n'))
         }
     }
     catch (e) {

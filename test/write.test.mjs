@@ -1237,6 +1237,154 @@ describe('write', function() {
             sameText(rd(fp), cExp)
         })
 
+        //countLines, 執行期間計算組成節點列與元素列之次數(每列自數值之副本取一次子陣列), 供判定其後之內容有沒有被組成
+        let countLines = async(fun) => {
+            let proto = Object.getPrototypeOf(Float64Array.prototype)
+            let subarray = proto.subarray
+            let n = 0
+            proto.subarray = function(...args) {
+                if (this instanceof Float64Array) {
+                    n++
+                }
+                return subarray.apply(this, args)
+            }
+            try {
+                await fun()
+            }
+            finally {
+                proto.subarray = subarray
+            }
+            return n
+        }
+
+        //等候置於寫入之前: 前一段寫入磁碟期間即組成下一段(兩者可重疊), 而該段於前一段寫出後才交給串流; 以事件圈之輪數延後每次寫入, 不計時
+        it('the next piece is composed while the piece before it is being written, and given to the stream only after that', async function() {
+            let fp = path.join(mkd(), 'a.dat')
+            let nLine = 0
+            let given = [] //每次交給串流時尚未寫出之位元組數
+            let composed = [] //每段寫入磁碟完成之前已組成之總列數
+            let restore = hookStream((s) => {
+                let _write = s._write.bind(s)
+                s._writev = null //不併為一次寫出
+                s._write = (c, enc, cb) => {
+                    let k = 0
+                    let wait = () => {
+                        k++
+                        if (k < 50) {
+                            setImmediate(wait)
+                            return
+                        }
+                        composed.push(nLine)
+                        _write(c, enc, cb)
+                    }
+                    setImmediate(wait)
+                }
+                let write = s.write.bind(s)
+                s.write = (...args) => {
+                    given.push(s.writableLength)
+                    return write(...args)
+                }
+            })
+            let proto = Object.getPrototypeOf(Float64Array.prototype)
+            let subarray = proto.subarray
+            proto.subarray = function(...args) {
+                nLine++
+                return subarray.apply(this, args)
+            }
+            try {
+                await wmt.writeTecplot(mkBig('n', 60000), fp)
+            }
+            finally {
+                proto.subarray = subarray
+                restore()
+            }
+            assert.deepStrictEqual(given, [0, 0, 0, 0])
+            assert.strictEqual(composed.length, 4)
+            assert.ok(composed[0] > 32000 && composed[0] <= 2 * 16384 && composed[1] > 48000 && composed[1] <= 3 * 16384, `lines composed: ${composed.join(', ')}`) //1 MB約為16384列: 第k段寫完之前, 第k+1段已組成而第k+2段尚未開始
+            assert.deepStrictEqual(composed.slice(2), [60004, 60004])
+            sameText(rd(fp), expectBig('n', 60000))
+        })
+
+        //串流之上限由wsemi與Node決定: 調高至從未要求等候時, 仍須讓計時器與其他工作得到執行
+        it('there is a turn of the event loop before each piece, also when the stream never asks to wait', async function() {
+            let fp = path.join(mkd(), 'a.dat')
+            let turn = 0
+            let bStop = false
+            let next = () => {
+                turn++
+                if (!bStop) {
+                    setImmediate(next)
+                }
+            }
+            let turns = []
+            let rs = []
+            let createWriteStream = fs.createWriteStream
+            fs.createWriteStream = function(f, o) {
+                let s = createWriteStream.call(this, f, { ...o, highWaterMark: 1024 * MB })
+                let write = s.write.bind(s)
+                s.write = (...args) => {
+                    turns.push(turn)
+                    let r = write(...args)
+                    rs.push(r)
+                    return r
+                }
+                return s
+            }
+            setImmediate(next)
+            try {
+                await wmt.writeTecplot(mkBig('n', 60000), fp)
+            }
+            finally {
+                bStop = true
+                fs.createWriteStream = createWriteStream
+            }
+            assert.deepStrictEqual(rs, [true, true, true, true]) //前提: 串流從未要求等候
+            assert.ok(turns[0] < turns[1] && turns[1] < turns[2] && turns[2] < turns[3], `turns: ${turns.join(', ')}`)
+            sameText(rd(fp), expectBig('n', 60000))
+        })
+
+        //共80004列, 每段約16384列: 第k次寫入失敗者, 至多再組成當時已在組成之第k+1段
+        it('after the stream has failed, the rest of the text is not composed', async function() {
+            let ENOSPC = () => Object.assign(new Error('ENOSPC: injected'), { code: 'ENOSPC' })
+            for (let k of [1, 2]) {
+                let fd = mkd()
+                let fp = path.join(fd, 'a.dat')
+                fs.writeFileSync(fp, 'OLD', 'utf8')
+                let n = 0
+                let restore = hookStream((s) => {
+                    let _write = s._write.bind(s)
+                    s._writev = null
+                    s._write = (c, enc, cb) => {
+                        n++
+                        if (n === k) {
+                            setImmediate(cb, ENOSPC())
+                            return
+                        }
+                        _write(c, enc, cb)
+                    }
+                })
+                let nLine = 0
+                try {
+                    nLine = await countLines(() => assert.rejects(wmt.writeTecplot(mkBig('n', 80000), fp), (err) => err instanceof Error && err.code === 'ENOSPC'))
+                }
+                finally {
+                    restore()
+                }
+                assert.strictEqual(n, k) //其後各段未交給磁碟
+                assert.ok(nLine > (k - 1) * 16384 && nLine <= (k + 1) * 16384, `write ${k} failed: ${nLine} lines composed`)
+                assert.strictEqual(rd(fp), 'OLD')
+                assert.deepStrictEqual(ls(fd), ['a.dat'])
+            }
+
+            //開檔失敗(上層資料夾不存在, 實際之檔案系統)
+            let fd = mkd()
+            let nLine = await countLines(() => assert.rejects(wmt.writeTecplot(mkBig('n', 80000), path.join(fd, 'new', 'a.dat')), (err) => err.code === 'ENOENT'))
+            assert.ok(nLine <= 2 * 16384, `no folder: ${nLine} lines composed`)
+
+            //對照: 未失敗者全部組成
+            assert.strictEqual(await countLines(() => wmt.writeTecplot(mkBig('n', 80000), path.join(fd, 'a.dat'))), 80004)
+        })
+
         //寫出期間會讓出事件圈: 寫出之內容為呼叫當下之資料, 呼叫端其後之改動不得未經檢測而寫入檔案
         it('the data is that of the moment of the call: changes made while the file is being written are not written', async function() {
             let fp = path.join(mkd(), 'a.dat')
