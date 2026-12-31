@@ -48,7 +48,6 @@
             <pre class="prettyprint source linenums"><code>import path from 'path'
 import get from 'lodash-es/get.js'
 import each from 'lodash-es/each.js'
-import map from 'lodash-es/map.js'
 import size from 'lodash-es/size.js'
 import join from 'lodash-es/join.js'
 import isestr from 'wsemi/src/isestr.mjs'
@@ -60,6 +59,7 @@ import iseint from 'wsemi/src/iseint.mjs'
 import chkPath from 'wsemi/src/chkPath.mjs'
 import genTmpFilePath from 'wsemi/src/genTmpFilePath.mjs'
 import fsIsFolder from 'wsemi/src/fsIsFolder.mjs'
+import fsGetEntryKind from 'wsemi/src/fsGetEntryKind.mjs'
 import fsRenameFileSafe from 'wsemi/src/fsRenameFileSafe.mjs'
 import fsDeleteFileSafe from 'wsemi/src/fsDeleteFileSafe.mjs'
 import fsBuildWriteStreamText from 'wsemi/src/fsBuildWriteStreamText.mjs'
@@ -70,6 +70,9 @@ let NODES_PER_ELE = 8
 
 //ZONE標題不得含之字元: 雙引號(標題以雙引號括住, 雙引號會提早結束標題而使其後文字被當成ZONE參數)、反斜線(Tecplot文字之跳脫字元, 結尾之反斜線會跳脫收尾之雙引號)、控制字元(含換行, 會把ZONE列拆成多行)
 let RE_BAD_NAME = /[\x00-\x1f\x7f"\\]/ // eslint-disable-line no-control-regex
+
+//每累積此字元數(含換行)才寫入串流一次
+let CHUNK = 1024 * 1024
 
 
 /**
@@ -159,6 +162,69 @@ function chkMne(mne, i) {
 }
 
 
+//複製單一已檢測之mne(chkMne之回傳)為數值陣列, 數字字串轉為數字, mat、type缺漏者為0; 寫出時只用此副本: 寫出期間會讓出事件圈, 若再讀原物件, 呼叫端於其間之改動即未經檢測而寫入檔案
+function copyMne({ name, nodes, eles }) {
+    let nd = size(nodes)
+    let ne = size(eles)
+
+    //vns, 各節點依序為x,y,z,mat,type
+    let vns = new Float64Array(5 * nd)
+    for (let j = 0; j &lt; nd; j++) {
+        // => node {
+        //   indn: 5859,
+        //   key: '23-95-1',
+        //   x: 313850,
+        //   y: 2732050,
+        //   z: -20,
+        //   mat: 1,
+        //   active: 0
+        // }
+        let node = nodes[j]
+        vns[5 * j] = Number(get(node, 'x'))
+        vns[5 * j + 1] = Number(get(node, 'y'))
+        vns[5 * j + 2] = Number(get(node, 'z'))
+        vns[5 * j + 3] = Number(get(node, 'mat', 0))
+        vns[5 * j + 4] = Number(get(node, 'type', 0))
+    }
+
+    //ves, 各元素依序為NODES_PER_ELE個節點編號
+    let ves = new Float64Array(NODES_PER_ELE * ne)
+    for (let j = 0; j &lt; ne; j++) {
+        // => ele {
+        //   inde: 2136,
+        //   nodes: [
+        //      53023,  53285,
+        //      53286,  53024,
+        //     131885, 132147,
+        //     132148, 131886
+        //   ],
+        //   mat: 4
+        // }
+        let vs = get(eles[j], 'nodes')
+        for (let k = 0; k &lt; NODES_PER_ELE; k++) {
+            ves[NODES_PER_ELE * j + k] = Number(vs[k])
+        }
+    }
+
+    return { name, nd, ne, vns, ves }
+}
+
+
+//依序產生檔案之各行(不含換行), ds為各mne之副本(copyMne之回傳)
+function* genLines(ds) {
+    yield `TITLE = "Mesh" VARIABLES = "X", "Y", "Z", "M", "TYPE"`
+    for (let { name, nd, ne, vns, ves } of ds) {
+        yield `ZONE T="${name}",N=${nd}, E=${ne}, F=fepoint, ET=brick`
+        for (let j = 0; j &lt; nd; j++) {
+            yield join(vns.subarray(5 * j, 5 * (j + 1)), ' ')
+        }
+        for (let j = 0; j &lt; ne; j++) {
+            yield join(ves.subarray(NODES_PER_ELE * j, NODES_PER_ELE * (j + 1)), ' ')
+        }
+    }
+}
+
+
 /**
  * 輸出數據至Tecplot檔案
  *
@@ -173,7 +239,9 @@ function chkMne(mne, i) {
  *
  * 輸入多個物件時，各物件依序寫成同一檔案內之各個ZONE。
  *
- * 整檔取代：先寫入同資料夾之暫存檔(檔名以輸出檔名起首〔過長者截短，含暫存檔名不接受之字元者不帶此前綴〕，副檔名為.tmp)，完整寫完並關閉後才以rename取代輸出檔，寫入失敗(含寫入階段之同步例外)或取代失敗則結束串流並刪除暫存檔，輸出檔維持原狀(原有內容或不存在)，不截斷既有檔、不留半份檔案，且寫入串流必結束；故fpOut為連結(符號連結、junction)時無法取代，會reject
+ * 整檔取代：先寫入同資料夾之暫存檔(檔名以輸出檔名起首〔過長者截短，含暫存檔名不接受之字元者不帶此前綴〕，副檔名為.tmp)，完整寫完並關閉後才以rename取代輸出檔，寫入失敗(含寫入階段之同步例外)或取代失敗則結束串流並刪除暫存檔，輸出檔維持原狀(原有內容或不存在)，不截斷既有檔、不留半份檔案，且寫入串流必結束；fpOut為連結(符號連結、junction)時無法取代，於全部檢測之後、開暫存檔之前即reject
+ *
+ * 寫出之內容為呼叫當下之資料：數值於第一次等候寫出之前即已複製，呼叫後再改動mnes之內容不影響輸出檔。輸出文字每滿約1MB寫入一次，前面之內容寫出後才續，故等待寫出之文字不隨輸出檔之大小增加
  *
  * 寫入(I/O)失敗時reject帶code之Error(wsemi之fs系函數所回報，如code為'ENOENT'、'EPERM'；fpOut為連結者code為'EINVAL')，訊息不帶輸入值；檢測失敗時reject Error；輸入資料之存取器(getter)於寫入階段拋錯者，以其所拋之值原樣reject(不論何值，含null與undefined)
  *
@@ -259,6 +327,13 @@ async function writeTecplot(mnes, fpOut, opt = {}) {
         ps.push(chkMne(mne, i))
     })
 
+    //check fpAbs, 為連結或資料夾者無法取代, 不先判則寫完整份暫存檔才失敗(訊息與代碼同取代時之失敗); 於此之後才改變者由取代時再判
+    let kind = get(fsGetEntryKind(fpAbs), 'success')
+    if (kind === 'link' || kind === 'folder') {
+        let e = new Error(`invalid fpNew: must be a file or not exist`)
+        e.code = kind === 'link' ? 'EINVAL' : 'EISDIR'
+        throw e
+    }
 
     //fpTmp, 與輸出檔同資料夾(同磁碟, rename才為原子取代)
     //檔名由genTmpFilePath截短前綴, 使輸出檔名接近單段上限(255)者亦寫得出; 不可改為「輸出檔名+隨機碼」相接(會超過上限)
@@ -270,76 +345,30 @@ async function writeTecplot(mnes, fpOut, opt = {}) {
     //create
     let pm = bdw.create(fpTmp)
 
-    //head
-    let head = `TITLE = "Mesh" VARIABLES = "X", "Y", "Z", "M", "TYPE"`
-
-    //core
-    let core = (name, nodes, eles) => {
-
-        //nd
-        let nd = size(nodes)
-        // console.log('nd', nd)
-
-        //ne
-        let ne = size(eles)
-        // console.log('ne', ne)
-
-        //h
-        let h = `ZONE T="${name}",N=${nd}, E=${ne}, F=fepoint, ET=brick`
-        bdw.write(h)
-
-        each(nodes, (node) => {
-            // console.log('node', node)
-            // => node {
-            //   indn: 5859,
-            //   key: '23-95-1',
-            //   x: 313850,
-            //   y: 2732050,
-            //   z: -20,
-            //   mat: 1,
-            //   active: 0
-            // }
-            let vs = [
-                Number(get(node, 'x')), //已檢測為有效數字, 數字字串轉為數字
-                Number(get(node, 'y')),
-                Number(get(node, 'z')),
-                Number(get(node, 'mat', 0)), //缺漏時為0, 有給者已檢測為有效數字
-                Number(get(node, 'type', 0)),
-            ]
-            let t = join(vs, ' ')
-            bdw.write(t)
-        })
-
-        each(eles, (ele) => {
-            // console.log('ele', ele)
-            // => ele {
-            //   inde: 2136,
-            //   nodes: [
-            //      53023,  53285,
-            //      53286,  53024,
-            //     131885, 132147,
-            //     132148, 131886
-            //   ],
-            //   mat: 4
-            // }
-            let vs = map(get(ele, 'nodes'), (v) => {
-                return Number(v) //已檢測為節點編號(整數或整數字串), 轉為數字
-            })
-            let t = join(vs, ' ')
-            bdw.write(t)
-        })
-
-    }
-
-    //write, 內容已由chkMne檢測; 寫入階段若仍同步拋錯(如串流之write同步拋錯)亦不使例外直接跳出, 改走下方同一條清理路徑(結束串流、刪除暫存檔、再拋出)
+    //write, 每累積CHUNK個字元才寫入一次, 待寫之內容達上限者等其寫出再續: 逐行寫入會為每一行各留一筆待寫之紀錄, 不等候則整份輸出都留在記憶體
+    //  等候期間讓出事件圈, 故於第一次等候之前(與呼叫同一輪)先以copyMne複製全部數值
+    //  寫入階段若同步拋錯(如輸入之存取器、串流之write)亦不使例外直接跳出, 改走下方同一條清理路徑(結束串流、刪除暫存檔、再拋出)
     //  bErr記是否失敗, 不以err之值判斷: 拋出之值可為null、undefined等(如輸入之存取器所拋), 以值判斷會把寫了一半之檔當成完成而取代輸出檔
     let bErr = false
     let err
     try {
-        bdw.write(head)
-        each(ps, (p) => {
-            core(p.name, p.nodes, p.eles)
-        })
+        let ts = []
+        let n = 0
+        for (let t of genLines(ps.map((p) => copyMne(p)))) {
+            ts.push(t)
+            n += t.length + 1
+            if (n >= CHUNK) {
+                let c = join(ts, '\n')
+                ts = []
+                n = 0
+                if (!bdw.write(c)) {
+                    await bdw.drain()
+                }
+            }
+        }
+        if (n > 0) {
+            bdw.write(join(ts, '\n'))
+        }
     }
     catch (e) {
         bErr = true
@@ -372,7 +401,7 @@ async function writeTecplot(mnes, fpOut, opt = {}) {
     let r = fsRenameFileSafe(fpTmp, fpAbs, { overwrite: true })
     if (r.error) {
         fsDeleteFileSafe(fpTmp)
-        throw r.error
+        throw r.error instanceof Error ? r.error : new Error(r.error) //引數無效者(如名稱含冒號、孤立之代理字元)為說明字串
     }
 
 }
@@ -420,7 +449,7 @@ export default WMeshTecplot
 <br class="clear">
 
 <footer>
-    Documentation generated by <a href="https://github.com/jsdoc3/jsdoc">JSDoc 4.0.5</a> on Wed Dec 30 2026 05:02:35 GMT+0800 (台北標準時間) using the <a href="https://github.com/clenemt/docdash">docdash</a> theme.
+    Documentation generated by <a href="https://github.com/jsdoc3/jsdoc">JSDoc 4.0.5</a> on Thu Dec 31 2026 15:58:41 GMT+0800 (台北標準時間) using the <a href="https://github.com/clenemt/docdash">docdash</a> theme.
 </footer>
 
 <script>prettyPrint();</script>
