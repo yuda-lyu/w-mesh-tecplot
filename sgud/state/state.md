@@ -2,17 +2,17 @@
 
 本檔只記現況(各功能做到哪裡、對應之規則帳本條目與測試檔、已知缺口與待辦、最近一次驗證),不寫過程(過程見 `sgud/exp/experience.md`)。接續工作先讀本檔。
 
-最近更新:2026-12-30(外部審查四件之修正,見〈五〉)。前次:2026-12-24(長檔名可寫出、`convertLay` 之資料集名逐字寫出並檢測,見規則帳本 R-WT-06、R-LAY-01)、2026-12-06(第 916 項:writeTecplot 檢測先於開檔並改暫存檔改名、readTecplot 明確 reject、convertColumn 數字字串檢測、convertLay slice 保留範本版面,見〈三〉;本輪未提交、未發布、未升版)。前次:2026-11-29(wsemi 1.9.86 連動後跟跑測試轉紅 1 案之修正:測試改以真實檔案操作製造競爭,產品行為不變,見〈二〉末段)、2026-11-15(Gitea #148 修正輪二:移檔改三步、暫存名唯一)。
+最近更新:2026-12-31(外部審查後之修正,見〈五〉)。
 
 ## 一、功能現況
 
 | 功能 | 檔 | 現況 | 規則帳本 | 測試 |
 |---|---|---|---|---|
 | 讀取 Tecplot ASCII 檔 | `src/WMeshTecplot.mjs`(readTecplot) | 空殼:一律 reject `Error('readTecplot is not implemented')`(2026-12-06 起;原為印訊息並 resolve `null`) | R-WT-07 | `test/read.test.mjs`(3 案) |
-| 輸出 Tecplot ASCII 檔 | `src/WMeshTecplot.mjs`(writeTecplot) | 2026-12-06 起:全部檢測(mnes、fpOut、各 mne 之 name/nodes/eles/節點數字/元素節點編號)先於開檔,訊息一律為 `invalid <名稱>: must be …`、帶索引且不回顯值(晚於 1.0.107 起含原四則不帶索引者),檢測順序為 mnes、fpOut、各 mne;寫入階段拋出或拒絕任何值(含 `null`、`undefined`)皆視為失敗(晚於 1.0.107);寫入暫存檔、關閉後改名取代目標,失敗(含寫入階段之同步例外)不截斷既有檔、不留半檔、串流必結束;`ele.nodes` 只收一般陣列(型別化陣列拒收);合法輸入之輸出逐位不變(全樣本 140240246 位元組驗證) ;已配合 wsemi 1.9.128(晚於 1.0.104,須與該版 wsemi 同一次升級):I/O 失敗 reject 帶 `code` 之 Error,Windows 不接受之檔名於寫暫存檔之前拒收(wsemi 1.9.129 起之 `chkPath` `winName`) | R-WT-01~09 | `test/write.test.mjs`(50 案)、`test/api-fullSample.test.mjs`(1 案,須 `_mesh`) |
+| 輸出 Tecplot ASCII 檔 | `src/WMeshTecplot.mjs`(writeTecplot) | 2026-12-06 起:全部檢測(mnes、fpOut、各 mne 之 name/nodes/eles/節點數字/元素節點編號)先於開檔,訊息一律為 `invalid <名稱>: must be …`、帶索引且不回顯值(晚於 1.0.107 起含原四則不帶索引者),檢測順序為 mnes、fpOut、各 mne;寫入階段拋出或拒絕任何值(含 `null`、`undefined`)皆視為失敗(晚於 1.0.107);寫入暫存檔、關閉後改名取代目標,失敗(含寫入階段之同步例外)不截斷既有檔、不留半檔、串流必結束;`ele.nodes` 只收一般陣列(型別化陣列拒收);合法輸入之輸出逐位不變(全樣本 140240246 位元組驗證) ;已配合 wsemi 1.9.128(晚於 1.0.104,須與該版 wsemi 同一次升級):I/O 失敗 reject 帶 `code` 之 Error,Windows 不接受之檔名於寫暫存檔之前拒收(wsemi 1.9.129 起之 `chkPath` `winName`);晚於 1.0.108:文字每滿約 1 MB 寫一次並等其寫出才續,寫出之內容為呼叫當下之資料;目標為連結或資料夾者於開暫存檔前拒收;改名失敗一律拋 `Error` | R-WT-01~09 | `test/write.test.mjs`(59 案)、`test/api-fullSample.test.mjs`(1 案,須 `_mesh`) |
 | 柱狀元素轉 brick 節點與元素 | `src/convertColumn.mjs` | 2026-12-06 起:`x/y/z/dx/dy/dz` 以 `isenum` 檢測並 `Number()` 轉換後運算(數字字串不再相接),無效 throw 帶索引;合法數字輸入結果不變;空陣列之結果不能直接寫出 | R-COL-01 | `test/unit-convertColumn.test.mjs`(16 案) |
-| lay 套範本另存展示用 lay | `src/convertLay.mjs`、`src/parseViewData.mjs`、`src/_chkFpIn.mjs`、`src/parseSliceData.mjs`、`src/_tecplot_simple_*.lay.tmp` | convertLay:2026-12-06 起 slice 型保留範本縮排、空行、CRLF(改用 `split`);mesh、hole 不變;晚於 1.0.107 起:四個參數先檢測才讀寫,輸出整檔取代(失敗時既有檔不變),來源有而範本無對應處之切片設定亦列入提醒,`fnInDat` 含引號或控制字元者拒收。`parseViewData`:19 鍵須為有效十進位數字,訊息不回顯值;兩個解析函數先檢測檔案位置 | R-LAY-01~03 | `test/unit-convertLay.test.mjs`(26 案,其中檔案連結 1 案無建立權限時略過) |
-| lay 輸出 png(呼叫 Tecplot 批次模式) | `src/execExportPng.mjs` | #148 已修:移至 fpOut 分三步(複製到 fpOut 同資料夾之暫存複本→fpOut 為檔案則刪除→同資料夾內改名),可跨磁碟;步驟 1、2 失敗時舊 fpOut 不動,步驟 3 失敗而舊檔已刪時保留暫存複本並於訊息寫明路徑;失敗訊息附本次 `batch.log` 之 `Err` 行;所有離開路徑清除 cwd 暫存巨集與暫存 png;暫存名含隨機碼,同 cwd 並發不相撞。主入口(`WMeshTecplot`)未匯出此函數,使用端自 `w-mesh-tecplot/src/execExportPng.mjs` 引用;訊息內之原因以 `getErrorMessage` 取文字,Windows 不接受之 fpOut 名稱於執行 Tecplot 之前拒收而舊檔不動(晚於 1.0.104,須與 wsemi 1.9.128 同一次升級);晚於 1.0.107 起:全部輸入於執行 Tecplot 之前檢測(`fpLay`、`fpOut` 不得為同一檔、`fpOut` 不得為資料夾、工作目錄不得含單引號或控制字元、`opt.fpExe` 給了而無效者拒絕),新增 `opt.timeoutMs`、`opt.debug`、`opt.funLog` | R-EXPNG-01~10、R-WT-09 | `test/api-execExportPng.test.mjs`(替身 35 案本機實跑;真機 3 案須 Tecplot,無則略過) |
+| lay 套範本另存展示用 lay | `src/convertLay.mjs`、`src/parseViewData.mjs`、`src/_chkFpIn.mjs`、`src/parseSliceData.mjs`、`src/_tecplot_simple_*.lay.tmp` | convertLay:2026-12-06 起 slice 型保留範本縮排、空行、CRLF(改用 `split`);mesh、hole 不變;晚於 1.0.107 起:四個參數先檢測才讀寫,輸出整檔取代(失敗時既有檔不變),來源有而範本無對應處之切片設定亦列入提醒,`fnInDat` 含引號或控制字元者拒收。`parseViewData`:19 鍵須為有效十進位數字,訊息不回顯值;兩個解析函數先檢測檔案位置。晚於 1.0.108:切片座標與中間切片數無效者拒絕並指出設定名稱,`fpOutLay` 之上層資料夾先於來源 lay 檢測 | R-LAY-01~03 | `test/unit-convertLay.test.mjs`(31 案,其中檔案連結 1 案無建立權限時略過) |
+| lay 輸出 png(呼叫 Tecplot 批次模式) | `src/execExportPng.mjs` | #148 已修:移至 fpOut 分三步(複製到 fpOut 同資料夾之暫存複本→fpOut 為檔案則刪除→同資料夾內改名),可跨磁碟;步驟 1、2 失敗時舊 fpOut 不動,步驟 3 失敗而舊檔已刪時保留暫存複本並於訊息寫明路徑;失敗訊息附本次 `batch.log` 之 `Err` 行;所有離開路徑清除 cwd 暫存巨集與暫存 png;暫存名含隨機碼,同 cwd 並發不相撞。主入口(`WMeshTecplot`)未匯出此函數,使用端自 `w-mesh-tecplot/src/execExportPng.mjs` 引用;訊息內之原因以 `getErrorMessage` 取文字,Windows 不接受之 fpOut 名稱於執行 Tecplot 之前拒收而舊檔不動(晚於 1.0.104,須與 wsemi 1.9.128 同一次升級);晚於 1.0.107 起:全部輸入於執行 Tecplot 之前檢測(`fpLay`、`fpOut` 不得為同一檔、`fpOut` 不得為資料夾、工作目錄不得含單引號或控制字元、`opt.fpExe` 給了而無效者拒絕),新增 `opt.timeoutMs`、`opt.debug`、`opt.funLog`;晚於 1.0.108:未給 `opt.fpExe` 而預設位置沒有執行檔者另有訊息,`opt.fpExe` 可為連結,三個暫存檔名由 wsemi `genTmpFilePath` 產生 | R-EXPNG-01~10、R-WT-09 | `test/api-execExportPng.test.mjs`(替身 37 案本機實跑;真機 3 案須 Tecplot,無則略過) |
 
 ## 二、execExportPng 之驗證現況
 
@@ -32,11 +32,11 @@
 ## 四、已知缺口與待辦
 
 - 定案(2026-12-30,維持現況):①`name` 含反斜線者一律拒收,不只拒結尾者;②`name` 缺漏即拒收,不補預設(w-mesh-vtk 補序號,係因其名稱另用於檔名);③寫入串流之「暫存檔再改名」由本套件以 wsemi `genTmpFilePath`、`fsBuildWriteStreamText`、`fsRenameFileSafe` 組成,不另請 wsemi 提供。
-- 節點之 `x`、`y`、`z`、`mat`、`type` 與元素之節點編號於檢測與寫出各讀一次(不對 400 萬節點做完整快照;V11「讀取一次」依其範圍適用於選項鍵,各 mne 之 `name`、`nodes`、`eles` 已只讀一次);只有存取器(getter)可使兩次讀取不同,一般資料物件不受影響。
+- 節點之 `x`、`y`、`z`、`mat`、`type` 與元素之節點編號於檢測與複製各讀一次(兩者皆於呼叫之同一輪內完成;V11「讀取一次」依其範圍適用於選項鍵,各 mne 之 `name`、`nodes`、`eles` 已只讀一次);只有存取器(getter)可使兩次讀取不同,一般資料物件不受影響。
 - `convertLay`、`parseViewData`、`parseSliceData` 之來源 lay 存在而讀取失敗(如權限不足)時,為 Node 之原生錯誤(訊息含路徑)。
 - `fpOut` 與 `fpLay` 是否同一檔於檔案系統不提供可用識別時無法判定,視為不同檔(R-EXPNG-09)。
 - `opt.timeoutMs` 以替身驗證,未以真正之 Tecplot 驗;未給時不限時間,Tecplot 停住即一直等待。
-- `writeTecplot` 之寫入無背壓(`fsBuildWriteStreamText` 之既有行為):全樣本寫出時行程 RSS 約 1.5 GB(含已解析之網格約 1 GB 堆積,未單獨量測寫出之增量);同一目標之並行寫入未排隊(後完成者取代先完成者,無半檔);暫存檔刪除失敗時殘留不另報(R-WT-06〈殘餘〉)。
+- `writeTecplot` 寫出時另佔用數值之副本(每節點 40 位元組、每元素 64 位元組);同一目標之並行寫入未排隊(後完成者取代先完成者,無半檔);暫存檔刪除失敗時殘留不另報(R-WT-06〈殘餘〉)。
 - `mat`、`type` 不限整數(Tecplot 變數為浮點);同一 ele 內重複節點編號(退化六面體)不拒收。
 
 - `batch.log` 由 Tecplot 寫於呼叫端 cwd(成功時亦然):主控裁定維持現況(README 已註明);若日後要根治,方案 A(私有工作夾)須先於有 Tecplot 之機器驗證 lay 內相對資料路徑不受 cwd 影響,見 R-EXPNG-06。
@@ -46,13 +46,14 @@
 - 跨磁碟以模擬(`renameSync` 僅同資料夾可用)驗證;真實跨磁碟本 VM 無第二磁碟,未實測。
 - 步驟 2 刪舊檔成功而步驟 3 改名失敗(例如環境異常)時舊檔已失,但新圖保留於暫存複本、路徑在訊息中。
 - `batch.log` 若為 Tecplot 附加寫入(而非覆寫),舊執行之 `Err` 行會一併附入訊息(未驗證,無 Tecplot)。
-- 暫存名之唯一性以隨機碼(62 字元集 8 碼,`Math.random`,無排他建立與撞名重試)為機率保證,跨行程未另起行程測;`fpOut` 恰等於本次暫存路徑或 cwd 之 `batch.log` 之極端輸入未處理(外審提出,輸入不現實)。
+- 暫存名之唯一性以行程編號與隨機碼(wsemi `genTmpFilePath`,無排他建立與撞名重試)為機率保證,跨行程未另起行程測;`fpOut` 恰等於本次暫存路徑或 cwd 之 `batch.log` 之極端輸入未處理(外審提出,輸入不現實)。
 - 一律先複製,於同磁碟且空間或配額不足以容納第二份 png 時,可能比修前之同磁碟直接改名多一種失敗(主控裁定之設計取捨)。
 
-## 五、外部審查四件之修正(mt1814,2026-12-30;晚於 1.0.107)
+## 五、最近一輪:外部審查後之修正(rl1983,2026-12-31;晚於 1.0.108)
 
-- 已處理:寫入失敗之判定不看錯誤值、四則訊息改為帶索引之形式、`convertLay` 四參數檢測與整檔取代及提醒、`parseViewData` 數字判定、`execExportPng` 之輸入檢測與 `opt.timeoutMs`、文件與現況相符(回傳值去頭尾空白、雙精度、空結果);對應 R-WT-01、02、04、06、09,R-COL-01,R-LAY-01~03,R-EXPNG-01、03、05、08~10。破壞性變更見 README〈Breaking changes〉。
-- 有效輸入之輸出逐位元組不變:現有夾具與隨機輸入 900 組(writeTecplot 300、convertColumn 300、convertLay 三型各 100)新舊版 0 差異,對拍工具先以 4 種植入差異驗過鑑別力。
-- 規則帳本依類型拆出 `rulebook_execExportPng.md`(只搬移,已以工具核對)後再更新內容。
-- 測試之鑑別力:本輪之案對改前之 `src` 有 32 案轉紅;逐項改回 33 處皆轉紅;改動行之機械變異 293 項,首輪存活 10 項,補測後全數被殺。
-- 未驗證:本機無 Tecplot,真機 3 案略過;檔案符號連結 1 案因無建立權限略過。
+- 已處理:未給 `opt.fpExe` 之訊息、`opt.fpExe` 可為連結、三個暫存檔名由 wsemi 產生(R-EXPNG-07、08);目標為連結或資料夾者先於開暫存檔拒收、分段寫出並等候、改名失敗一律拋 `Error`(R-WT-06);切片值之檢測(R-LAY-03)、輸出夾先於來源 lay 檢測(R-LAY-02).破壞性變更見 README〈Breaking changes〉.
+- 寫出時之記憶體增量(同一份合成網格,單一行程上限 1 GB):100 萬節點、166666 元素(輸出 41.7 MB)由 456 MB 降為 179 MB,等待寫出之文字由 41.7 MB 降為 1 MB;30 萬節點由 172 MB 降為 111 MB.輸出逐位元組相同.
+- 有效輸入之輸出不變:全樣本案(140240246 位元組)通過;隨機輸入 `writeTecplot` 400 組、`convertLay` 1500 組新舊版相比,只有輸出夾之檢測次序與切片無效值兩類不同.
+- 全套:146 通過、0 失敗、4 略過(真機 3 案、檔案符號連結 1 案).
+- 測試之鑑別力:本輪之案對改前之 `src` 有 12 案轉紅;逐項改回 13 處皆轉紅;機械變異 204 項被殺 199、等價 5(複製數值之迴圈界限與多配置之長度、最後一段之字元數下限).
+- 未驗證:真機 Tecplot(暫存檔名於副檔名之前含點,是否為其接受);`opt.fpExe` 為檔案符號連結者以替代之狀態驗.

@@ -2,6 +2,8 @@ import fs from 'fs'
 import get from 'lodash-es/get.js'
 import each from 'lodash-es/each.js'
 import sep from 'wsemi/src/sep.mjs'
+import isenum from 'wsemi/src/isenum.mjs'
+import iseint from 'wsemi/src/iseint.mjs'
 import chkFpIn from './_chkFpIn.mjs'
 
 
@@ -75,7 +77,7 @@ let eachSliceValue = (vs, fun) => {
 /**
  * 解析Tecplot的lay，提取slice切片起訖點座標與中間切片數
  *
- * 容錯設計：僅回傳實際解析到的鍵，來源lay未設定者不納入(與parseViewData之嚴格throw不同)。
+ * 容錯設計：僅回傳實際解析到的鍵，來源lay未設定者不納入(與parseViewData之嚴格throw不同)。解析到而值無效者則throw Error，訊息只帶設定名稱而不回顯其值：座標須為有效數字(判定同parseViewData)，如'invalid SLICE2_START_X: must be a valid number'；中間切片數須為整數，如'invalid SLICE2_NUMINTER: must be an integer'
  *
  * @param {String} fpLay 輸入Tecplot的lay檔案位置字串，須為非空且非純空白字串、不含NUL且檔案存在，否則於讀檔前throw Error，如'invalid fpLay: must be a non-empty string'、'invalid fpLay: must be an existing file'
  * @return {Object} 回傳切片設定物件，各值為trim後字串，鍵如SLICE2_START_X、SLICE2_NUMINTER
@@ -99,6 +101,19 @@ let parseSliceData = (fpLay) => {
     eachSliceValue(vs, (key, k, val) => {
         r[key] = val
     })
+
+    //各值須為有效數字(判定同parseViewData), 中間切片數須為整數
+    each(r, (v, k) => {
+        if (/_NUMINTER$/.test(k)) {
+            if (!iseint(v)) {
+                throw new Error(`invalid ${k}: must be an integer`)
+            }
+        }
+        else if (!isenum(v)) {
+            throw new Error(`invalid ${k}: must be a valid number`)
+        }
+    })
+
     return r
 }
 

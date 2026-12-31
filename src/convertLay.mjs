@@ -6,6 +6,7 @@ import isestr from 'wsemi/src/isestr.mjs'
 import split from 'wsemi/src/split.mjs'
 import chkPath from 'wsemi/src/chkPath.mjs'
 import fsIsFolder from 'wsemi/src/fsIsFolder.mjs'
+import fsChkFileTarget from 'wsemi/src/fsChkFileTarget.mjs'
 import fsWriteTextAtomic from 'wsemi/src/fsWriteTextAtomic.mjs'
 import chkFpIn from './_chkFpIn.mjs'
 import parseViewData from './parseViewData.mjs'
@@ -22,7 +23,11 @@ let fpSlice = path.join(__dirname, '_tecplot_simple_slice.lay.tmp')
 let RE_BAD_FN = /[\x00-\x1f\x7f'"]/ // eslint-disable-line no-control-regex
 
 
-//chkInput, 檢測四個輸入參數(先於任何讀寫), 有效回傳空字串, 無效回傳說明字串(只帶參數名與種類, 不回顯輸入值)
+//MSG_NO_FD, 輸出夾不存在或為檔案之訊息(同fsWriteTextAtomic寫入時所報者)
+let MSG_NO_FD = 'invalid fpOutLay: must be in an existing folder'
+
+
+//chkInput, 檢測四個輸入參數之寫法(先於任何讀寫), 有效回傳空字串, 無效回傳說明字串(只帶參數名與種類, 不回顯輸入值)
 let chkInput = (fpInLay, fnInDat, type, fpOutLay) => {
 
     //fpInLay
@@ -52,13 +57,19 @@ let chkInput = (fpInLay, fnInDat, type, fpOutLay) => {
     if (/[\\/]$/.test(fpOutLay) || fsIsFolder(fpOutLay)) {
         return 'invalid fpOutLay: must be a file path'
     }
-    msg = chkPath(path.resolve(fpOutLay), 'fpOutLay', { winName: true })
-    if (msg !== '') {
-        return msg
-    }
+    return chkPath(path.resolve(fpOutLay), 'fpOutLay', { winName: true })
+}
 
-    //fpInLay, 檔案須存在
-    return chkFpIn(fpInLay, 'fpInLay')
+
+//chkFdOut, 檢測輸出夾須已存在, 無效即throw Error(訊息與code同寫入時所報者)
+//  只判輸出夾; 目標本身不可寫入者(如唯讀)由寫入時回報
+let chkFdOut = (fpOutLay) => {
+    let r = fsChkFileTarget(fpOutLay, 'fpOutLay', { atomic: true, createParent: false, followLink: true, returnDetail: true })
+    if (r.msg === MSG_NO_FD) {
+        let err = new Error(r.msg)
+        err.code = r.code
+        throw err
+    }
 }
 
 
@@ -67,7 +78,7 @@ let chkInput = (fpInLay, fnInDat, type, fpOutLay) => {
  *
  * 視角設定(三軸範圍、旋轉原點、視角位置、角度、視距)由來源lay經parseViewData內部解析後，替換範本內對應佔位符；當type為'slice'時，另由parseSliceData就地移植切片起訖點座標與中間切片數，來源lay缺少者沿用範本預設，來源lay有值而範本沒有對應處者不會寫入輸出，兩者皆於console.log提醒是哪些設定(訊息不含來源lay之路徑)。三種類型之輸出皆保留範本之縮排、空行與換行(CRLF)，只替換佔位符與切片數值。
  *
- * 四個參數皆先檢測才讀寫，無效即throw Error，不建立任何檔案、不動既有輸出檔，錯誤訊息只帶參數名與種類，不回顯輸入值，如'invalid fpInLay: must be a non-empty string'、'invalid fpInLay: must be an existing file'、"invalid type: must be one of 'mesh', 'hole', 'slice'"。來源lay之視角設定缺少或非有效數字亦throw Error，如'invalid PSIANGLE: must be a valid number'
+ * 四個參數皆先檢測才讀寫，無效即throw Error，不建立任何檔案、不動既有輸出檔，錯誤訊息只帶參數名與種類，不回顯輸入值，如'invalid fpInLay: must be a non-empty string'、'invalid fpInLay: must be an existing file'、"invalid type: must be one of 'mesh', 'hole', 'slice'"。fpOutLay之上層資料夾是否存在亦先於讀取來源lay檢測，不存在者為'invalid fpOutLay: must be in an existing folder'，其code為'ENOENT'(上層為檔案者為'ENOTDIR')。來源lay之視角設定缺少或非有效數字亦throw Error，如'invalid PSIANGLE: must be a valid number'；當type為'slice'時，來源lay所給之切片座標須為有效數字、中間切片數須為整數，否則throw Error，如'invalid SLICE1_START_X: must be a valid number'、'invalid SLICE1_NUMINTER: must be an integer'
  *
  * 輸出檔為整檔取代：先寫入同資料夾之暫存檔，完整寫完才取代，寫入失敗時throw Error而既有輸出檔不變、不留暫存檔；fpOutLay可與fpInLay為同一檔(先讀完才寫)。fpOutLay為指向檔案之連結時，寫入其所指之檔而連結保留
  *
@@ -84,6 +95,15 @@ let convertLay = (fpInLay, fnInDat, type, fpOutLay) => {
 
     //check, 無效者先於讀寫即拋錯
     let msg = chkInput(fpInLay, fnInDat, type, fpOutLay)
+    if (msg !== '') {
+        throw new Error(msg)
+    }
+
+    //check, 輸出夾須已存在, 先於來源lay
+    chkFdOut(fpOutLay)
+
+    //check, 來源lay之檔案須存在
+    msg = chkFpIn(fpInLay, 'fpInLay')
     if (msg !== '') {
         throw new Error(msg)
     }

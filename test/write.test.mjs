@@ -1,6 +1,7 @@
 import assert from 'assert'
 import fs from 'fs'
 import path from 'path'
+import crypto from 'crypto'
 import fsWriteText from 'wsemi/src/fsWriteText.mjs'
 import wmt from '../src/WMeshTecplot.mjs'
 
@@ -72,6 +73,51 @@ let mkMne = (name) => {
 //expectSample, 樣本寫成單一ZONE之預期全文(依Tecplot ASCII格式逐行組成, 與被測碼無關)
 let expectSample = (name) => {
     return `${HEAD}\nZONE T="${name}",N=16, E=3, F=fepoint, ET=brick\n${LINES.join('\n')}\n`
+}
+
+//MB, 每累積此字元數(含換行)才寫入串流一次
+let MB = 1024 * 1024
+
+//mkBig, 取得n個節點、4個元素之網格(n為10008至900000), 連同換行每一節點行恰為64字元、每一元素行恰為48字元(節點編號皆為5位數), 供須寫入數次之案與字數恰好對齊之案
+let mkBig = (name, n) => {
+    let nodes = []
+    for (let i = 0; i < n; i++) {
+        nodes.push({ x: 100000 + i, y: 1234567.5, z: -1234567.5, mat: 1234567890123, type: 100000000000000000000 })
+    }
+    let eles = [0, 1, 2, 3].map((k) => ({ nodes: [0, 1, 2, 3, 4, 5, 6, 7].map((j) => 10000 + k + j) }))
+    return { name, nodes, eles }
+}
+
+//expectBig, mkBig寫成單一ZONE之預期全文(逐行組成, 與被測碼無關)
+let expectBig = (name, n) => {
+    let ls = [HEAD, `ZONE T="${name}",N=${n}, E=4, F=fepoint, ET=brick`]
+    for (let i = 0; i < n; i++) {
+        ls.push(`${100000 + i} 1234567.5 -1234567.5 1234567890123 100000000000000000000`)
+    }
+    for (let k = 0; k < 4; k++) {
+        ls.push([0, 1, 2, 3, 4, 5, 6, 7].map((j) => String(10000 + k + j)).join(' '))
+    }
+    return `${ls.join('\n')}\n`
+}
+
+//sameText, 比對長文字(只比長度與雜湊, 不展開差異)
+let sameText = (c, cExp) => {
+    let h = (t) => crypto.createHash('sha256').update(t).digest('hex')
+    assert.strictEqual(c.length, cExp.length)
+    assert.strictEqual(h(c), h(cExp))
+}
+
+//hookStream, 對其間建立之每個寫入串流呼叫fun(s), 回傳還原函數
+let hookStream = (fun) => {
+    let createWriteStream = fs.createWriteStream
+    fs.createWriteStream = function(...args) {
+        let s = createWriteStream.apply(this, args)
+        fun(s)
+        return s
+    }
+    return () => {
+        fs.createWriteStream = createWriteStream
+    }
 }
 
 //run, 呼叫writeTecplot並記錄其間建立之寫入串流, 回傳{ err, ret, streams }; 供斷言「檢測先於開檔」與「串流必結束」
@@ -615,7 +661,7 @@ describe('write', function() {
             let fp = path.join(fd, 'a.dat')
             fs.writeFileSync(fp, 'OLD CONTENT\n')
 
-            //令串流之write於第4次呼叫時同步拋錯(檢測已通過後之寫入階段例外), 其前3行已寫入暫存檔
+            //令串流之write於第4次呼叫時同步拋錯(檢測已通過後之寫入階段例外), 其前3次之內容已寫入暫存檔
             let createWriteStream = fs.createWriteStream
             let streams = []
             let thrown = 0
@@ -635,7 +681,7 @@ describe('write', function() {
                 return s
             }
             try {
-                await assert.rejects(wmt.writeTecplot(mkMne('n'), fp), (err) => err instanceof Error && err.message === 'injected sync failure')
+                await assert.rejects(wmt.writeTecplot(mkBig('n', 60000), fp), (err) => err instanceof Error && err.message === 'injected sync failure')
             }
             finally {
                 fs.createWriteStream = createWriteStream
@@ -903,16 +949,80 @@ describe('write', function() {
                 this.skip() //無法建立連結之環境
             }
             try {
-                await assert.rejects(wmt.writeTecplot(mkMne('n'), fp), (err) => {
-                    assert.deepStrictEqual([err instanceof Error, err.code, err.message], [true, 'EINVAL', 'invalid fpNew: must be a file or not exist'])
-                    return true
-                })
+                let { err, streams } = await run(mkMne('n'), fp)
+                assert.deepStrictEqual([err instanceof Error, err.code, err.message], [true, 'EINVAL', 'invalid fpNew: must be a file or not exist'])
+                assert.strictEqual(streams.length, 0, 'no temporary file may be opened for a target that is a link')
                 assert.ok(fs.lstatSync(fp).isSymbolicLink(), 'the link should remain')
                 assert.deepStrictEqual(ls(fd), ['link.dat', 'sub'])
                 assert.deepStrictEqual(ls(fdSub), ['keep.txt'])
+
+                //檢測次序: 網格無效者先於目標為連結者
+                let bad = mkMne('n')
+                bad.nodes[0].x = 'abc'
+                let r = await run(bad, fp)
+                isErr('invalid mnes[0].nodes[0].x: must be a valid number')(r.err)
             }
             finally {
                 fs.rmSync(fp) //先拆除連結再由after遞迴刪除夾具(遞迴刪除前須拆目錄連結)
+            }
+        })
+
+        it('a target that becomes a folder while the input is being checked: rejects before any temporary file is opened', async function() {
+            let fd = mkd()
+            let fp = path.join(fd, 'a.dat')
+            let base = mkMne('n')
+            let mne = {
+                nodes: base.nodes,
+                eles: base.eles,
+                get name() { //檢測fpOut之後才讀取網格, 於此時建立同名資料夾
+                    fs.mkdirSync(fp)
+                    return 'n'
+                },
+            }
+            let { err, streams } = await run(mne, fp)
+            assert.deepStrictEqual([err instanceof Error, err.code, err.message], [true, 'EISDIR', 'invalid fpNew: must be a file or not exist'])
+            assert.strictEqual(streams.length, 0)
+            assert.deepStrictEqual(ls(fd), ['a.dat'])
+            assert.deepStrictEqual(ls(fp), [])
+        })
+
+        it('a target whose kind changes to a link while the file is being written: rejects, leaves the link and its target untouched, no temporary file', async function() {
+            let fd = mkd()
+            let fdSub = path.join(fd, 'sub')
+            fs.mkdirSync(fdSub)
+            let fp = path.join(fd, 'a.dat')
+            let restore = hookStream((s) => {
+                s.once('open', () => {
+                    fs.symlinkSync(fdSub, fp, 'junction')
+                })
+            })
+            let r
+            try {
+                r = await wmt.writeTecplot(mkMne('n'), fp).then(() => ({ err: null }), (err) => ({ err }))
+            }
+            finally {
+                restore()
+            }
+            try {
+                assert.deepStrictEqual([r.err instanceof Error, r.err.code, r.err.message], [true, 'EINVAL', 'invalid fpNew: must be a file or not exist'])
+                assert.deepStrictEqual(ls(fd), ['a.dat', 'sub'])
+                assert.deepStrictEqual(ls(fdSub), [])
+            }
+            finally {
+                fs.rmSync(fp) //先拆除連結
+            }
+        })
+
+        it('a target name that only the file functions of wsemi reject: rejects with an Error, leaves no temporary file', async function() {
+            let cases = [['a\ud800b.dat', 'invalid fpNew: must not contain a lone surrogate']] //孤立之代理字元(各平台)
+            if (process.platform === 'win32') {
+                cases.push(['a:b.dat', 'invalid fpNew: must be a file path']) //冒號
+            }
+            for (let [name, msg] of cases) {
+                let fd = mkd()
+                let r = await wmt.writeTecplot(mkMne('n'), path.join(fd, name)).then(() => ({ err: null }), (err) => ({ err }))
+                isErr(msg)(r.err)
+                assert.deepStrictEqual(ls(fd), [])
             }
         })
 
@@ -922,7 +1032,7 @@ describe('write', function() {
             let fp = path.join(fd, 'a.dat')
             fs.writeFileSync(fp, 'OLD CONTENT\n')
 
-            //於寫入串流之第4行時注入I/O失敗(模擬磁碟寫滿等), 檔案已建立且內容不完整
+            //於寫入串流之第4次寫入時注入I/O失敗(模擬磁碟寫滿等), 檔案已建立且內容不完整
             let createWriteStream = fs.createWriteStream
             let injected = 0
             let streams = []
@@ -943,7 +1053,7 @@ describe('write', function() {
             }
             try {
                 //reject之原因須為注入之寫入失敗(而非其後取代暫存檔時之失敗)
-                await assert.rejects(wmt.writeTecplot(mkMne('n'), fp), (err) => /injected failure/.test(String(err)))
+                await assert.rejects(wmt.writeTecplot(mkBig('n', 60000), fp), (err) => /injected failure/.test(String(err)))
             }
             finally {
                 fs.createWriteStream = createWriteStream
@@ -964,6 +1074,7 @@ describe('write', function() {
                 s.write = (...args) => {
                     n++
                     if (n === 4) {
+                        injected++
                         s.destroy(new Error('injected failure'))
                     }
                     return n < 4 ? write(...args) : false
@@ -971,11 +1082,12 @@ describe('write', function() {
                 return s
             }
             try {
-                await assert.rejects(wmt.writeTecplot(mkMne('n'), fp2))
+                await assert.rejects(wmt.writeTecplot(mkBig('n', 60000), fp2), (err) => /injected failure/.test(String(err)))
             }
             finally {
                 fs.createWriteStream = createWriteStream
             }
+            assert.strictEqual(injected, 2)
             assert.deepStrictEqual(ls(fd), ['a.dat'])
         })
 
@@ -989,8 +1101,9 @@ describe('write', function() {
             assert.strictEqual(rd(fp), expectSample('n'))
             assert.deepStrictEqual(ls(fd), ['a.dat'])
 
-            //寫入(I/O)階段失敗(串流於第4行被銷毀)後亦可再寫同一目標: 先前之暫存檔已清除, 不影響下一次
+            //寫入(I/O)階段失敗(串流於第4次寫入時被銷毀)後亦可再寫同一目標: 先前之暫存檔已清除, 不影響下一次
             let createWriteStream = fs.createWriteStream
+            let injected = 0
             fs.createWriteStream = function(fpw, opt) {
                 let s = createWriteStream.call(this, fpw, opt)
                 let write = s.write.bind(s)
@@ -998,6 +1111,7 @@ describe('write', function() {
                 s.write = (...args) => {
                     n++
                     if (n === 4) {
+                        injected++
                         s.destroy(new Error('injected failure'))
                     }
                     return n < 4 ? write(...args) : false
@@ -1005,16 +1119,163 @@ describe('write', function() {
                 return s
             }
             try {
-                await assert.rejects(wmt.writeTecplot(mkMne('m'), fp), (err) => /injected failure/.test(String(err)))
+                await assert.rejects(wmt.writeTecplot(mkBig('m', 60000), fp), (err) => /injected failure/.test(String(err)))
             }
             finally {
                 fs.createWriteStream = createWriteStream
             }
+            assert.strictEqual(injected, 1)
             assert.strictEqual(rd(fp), expectSample('n'))
             assert.deepStrictEqual(ls(fd), ['a.dat'])
             await wmt.writeTecplot(mkMne('m'), fp)
             assert.strictEqual(rd(fp), expectSample('m'))
             assert.deepStrictEqual(ls(fd), ['a.dat'])
+        })
+
+    })
+
+    describe('the text is written in pieces of about 1 MB, each piece only after the piece before it has left the memory', function() {
+
+        //lensOf, 寫出mne並記錄每次交給串流之字元數(先比次數, 逐行寫入者達數萬次), 回傳{ lens, writes }
+        let lensOf = async(mne, fp) => {
+            let lens = []
+            let writes = 0
+            let restore = hookStream((s) => {
+                let write = s.write.bind(s)
+                s.write = (c, ...args) => {
+                    writes++
+                    if (lens.length < 10) {
+                        lens.push(c.length)
+                    }
+                    return write(c, ...args)
+                }
+            })
+            try {
+                await wmt.writeTecplot(mne, fp)
+            }
+            finally {
+                restore()
+            }
+            return { lens, writes }
+        }
+
+        it('a small mesh is written at once', async function() {
+            let fp = path.join(mkd(), 'a.dat')
+            let { lens, writes } = await lensOf(mkMne('n'), fp)
+            assert.strictEqual(writes, 1)
+            assert.deepStrictEqual(lens, [expectSample('n').length])
+            assert.strictEqual(rd(fp), expectSample('n'))
+        })
+
+        //滿1 MB即寫入一次, 不為下一行而多等, 亦不於恰好寫完時多寫一次(會多出一空行); 以名稱長度使起首兩行與節點行對齊, 全文恰為2 MB
+        it('a piece ends with the first line that completes 1 MB; a text of exactly 2 MB takes two pieces', async function() {
+            let nOf = (pad) => (2 * MB - pad - 4 * 48) / 64
+            let base = expectBig('', 32000).length - 32000 * 64 - 4 * 48 //起首兩行(名稱為空)之字元數
+            let pad = Math.ceil(base / 64) * 64
+            let n = nOf(pad)
+            assert.ok(Number.isInteger(n) && n >= 10011 && n <= 99999, String(n)) //前提: 節點數為5位數
+            let name = 'a'.repeat(pad - base)
+            for (let [d, exp] of [[0, [MB, MB]], [1, [MB + 1, MB]], [-1, [MB + 63, MB - 64]]]) { //起首多1字元者, 第1段隨之多1字元; 少1字元者差1字元未滿, 須再含一行
+                let nm = d >= 0 ? name + 'b'.repeat(d) : name.slice(0, d)
+                let fp = path.join(mkd(), 'a.dat')
+                let { lens, writes } = await lensOf(mkBig(nm, n), fp)
+                assert.strictEqual(writes, exp.length, `offset ${d}`)
+                assert.deepStrictEqual(lens, exp, `offset ${d}`)
+                sameText(rd(fp), expectBig(nm, n))
+            }
+
+            //每段各自從0計起: 恰為3 MB者為等長之3段
+            let n3 = n + MB / 64
+            assert.ok(n3 <= 99999, String(n3)) //前提同上
+            let fp3 = path.join(mkd(), 'a.dat')
+            let { lens } = await lensOf(mkBig(name, n3), fp3)
+            assert.deepStrictEqual(lens, [MB, MB, MB])
+        })
+
+        it('several meshes of the same file share the pieces, the order is kept', async function() {
+            let fp = path.join(mkd(), 'a.dat')
+            let { writes } = await lensOf([mkBig('p', 20000), mkMne('q'), mkBig('r', 20000)], fp)
+            assert.strictEqual(writes, 3)
+            let body = (c) => c.slice(HEAD.length + 1) //表頭只有一次
+            sameText(rd(fp), `${HEAD}\n${body(expectBig('p', 20000))}${body(expectSample('q'))}${body(expectBig('r', 20000))}`)
+        })
+
+        //替身只使寫入變慢(每次寫入延後20毫秒, 逾10次後不再延後), 內容照常寫到真實檔案
+        it('with a very slow disk, the text waiting to be written stays about one piece, not the whole output', async function() {
+            let fp = path.join(mkd(), 'a.dat')
+            let maxPending = 0
+            let slow = 0
+            let restore = hookStream((s) => {
+                let _write = s._write.bind(s)
+                s._writev = null //不併為一次寫出
+                s._write = (c, enc, cb) => {
+                    if (slow < 10) {
+                        slow++
+                        setTimeout(() => _write(c, enc, cb), 20)
+                        return
+                    }
+                    _write(c, enc, cb)
+                }
+                let write = s.write.bind(s)
+                s.write = (...args) => {
+                    let r = write(...args)
+                    maxPending = Math.max(maxPending, s.writableLength)
+                    return r
+                }
+            })
+            let mne = mkBig('n', 80000)
+            let cExp = expectBig('n', 80000)
+            assert.ok(cExp.length > 4.8 * MB) //前提: 全文遠大於一段
+            try {
+                await wmt.writeTecplot(mne, fp)
+            }
+            finally {
+                restore()
+            }
+            assert.ok(slow >= 5, `slow writes: ${slow}`) //前提: 確曾受延後
+            assert.ok(maxPending >= MB && maxPending <= MB + 64, `pending: ${maxPending}`)
+            sameText(rd(fp), cExp)
+        })
+
+        //寫出期間會讓出事件圈: 寫出之內容為呼叫當下之資料, 呼叫端其後之改動不得未經檢測而寫入檔案
+        it('the data is that of the moment of the call: changes made while the file is being written are not written', async function() {
+            let fp = path.join(mkd(), 'a.dat')
+            let mne = mkBig('n', 60000)
+            let mne2 = mkBig('m', 20000) //輪到此網格之前已等候過寫出
+            let mnes = [mne, mne2]
+            let pm = wmt.writeTecplot(mnes, fp)
+            mne2.nodes[0].x = 'abc'
+            mne2.nodes[19999].mat = 5
+            mne2.eles[3].nodes[7] = 999999
+            mne.name = 'changed'
+            mne.nodes[0].x = 'abc'
+            mne.nodes[59999].z = null
+            mne.nodes[59998] = null
+            mne.eles[3].nodes[7] = 999999
+            mne.eles[2].nodes.push(1)
+            mne.nodes.length = 59999
+            mne.eles.push(null)
+            mnes.push({})
+            await pm
+            sameText(rd(fp), `${expectBig('n', 60000)}${expectBig('m', 20000).slice(HEAD.length + 1)}`) //表頭只有一次
+        })
+
+        it('the folder of the target does not exist, output of several pieces: rejects with ENOENT, no unhandled rejection', async function() {
+            let fd = mkd()
+            let ers = []
+            let onEr = (err) => {
+                ers.push(err)
+            }
+            process.on('unhandledRejection', onEr)
+            try {
+                await assert.rejects(wmt.writeTecplot(mkBig('n', 60000), path.join(fd, 'new', 'a.dat')), (err) => err instanceof Error && err.code === 'ENOENT')
+                await new Promise((resolve) => setImmediate(resolve))
+            }
+            finally {
+                process.removeListener('unhandledRejection', onEr)
+            }
+            assert.strictEqual(ers.length, 0)
+            assert.deepStrictEqual(ls(fd), [])
         })
 
     })

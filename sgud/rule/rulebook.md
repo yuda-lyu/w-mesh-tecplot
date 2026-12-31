@@ -19,15 +19,15 @@
 
 - 規則:`writeTecplot` 依序檢測 `mnes`、`fpOut`、各 mne(`chkMne`:name→nodes→eles→節點內容→元素內容),**全部**通過後才建立暫存檔;任一無效即 `throw Error`(async 函數即 reject),不建立任何寫入串流、不動既有輸出檔、資料夾內不多出任何檔。訊息一律為 V19 形式 `invalid <名稱>: must be …`,只帶參數名、索引與種類,不回顯輸入值(K9):`invalid mnes: must be a non-empty object or array`、`invalid mnes[i].name: must be a non-empty string`、`invalid mnes[i].nodes: must be a non-empty array`、`invalid mnes[i].eles: must be a non-empty array` 及 R-WT-02~05 所列者(晚於 1.0.107;該版以前前四者為 `mnes is not an effective object or array`、`invalid name`、`nodes is not an effective array`、`eles is not an effective array`,不帶索引)。`mnes`(陣列形式)、`nodes`、`eles` 是否為非空陣列以 wsemi `isarr1`(陣列且長度至少 1)判定,**不用 `isearr`**:後者對只有一個元素而該元素為 `null`、`{}`、`''` 等之陣列回 `false`,該元素即得不到帶索引之訊息,與多元素時不同。多筆時第 i 個 mne 無效,前面各 mne 不得已寫出;兩者(fpOut 與 mne)皆無效時回 fpOut 之訊息。每個 mne 之 `name`、`nodes`、`eles` 只讀取一次(K4:`chkMne` 回傳檢測過之值,寫出階段重用同一份,不再讀)。
 - 盤點:`rg -n "chkMne|chkPath|bdw.create|new Error" src/WMeshTecplot.mjs`;判準:`bdw.create(` 只出現 1 處且位於所有 `chkMne`、`chkPath` 呼叫之後。`rg -n "isearr" src` 只有註解 1 行;`rg -n "isarr1\(" src` 為使用 3(mnes、nodes、eles),已套 3/3。
-- 站點全集:`bdw.create` 1 處(已套 1/1,位於檢測之後);`throw new Error` 於 `chkMne` 內 8 處(name 2、nodes 1、eles 1、x/y/z 1、mat/type 1、ele.nodes 陣列 1、ele.nodes 編號 1,各 1 站)與 `writeTecplot` 內 4 處(mnes、fpOut 訊息、fpOut 資料夾、fpOut 之 Windows 名稱),皆於開檔前。
+- 站點全集:`bdw.create` 1 處(已套 1/1,位於檢測之後);`throw new Error` 於 `chkMne` 內 8 處(name 2、nodes 1、eles 1、x/y/z 1、mat/type 1、ele.nodes 陣列 1、ele.nodes 編號 1,各 1 站)與 `writeTecplot` 內 4 處(mnes、fpOut 訊息、fpOut 資料夾、fpOut 之 Windows 名稱),另有目標種類之 `throw e` 1 處(R-WT-06),皆於開檔前。
 - 狀態:已套。
 - 測試:`test/write.test.mjs`〈invalid …〉各群之 `wantReject`(斷言 reject 為 Error 且訊息全文、`fs.createWriteStream` 呼叫 0 次、既有檔內容不變、資料夾無他檔);「an array whose only element is invalid gets the message with the index …」(單一無效元素與多元素時同一訊息);〈fpOut〉之檢測順序案(fpOut 與 mne 皆無效回 fpOut 訊息);〈writing is all-or-nothing〉之「只讀一次」案(以 getter 計 name、nodes、eles 各被讀 1 次且輸出等於預期)。
 
 ### R-WT-02 node 之 x、y、z 必為有效數字;mat、type 缺漏為 0、有給須為有效數字(K4、K8)
 
 - 規則:`isenum`(`wsemi`)判定;缺漏(`undefined`,含明確給 `undefined`)、`null`、`NaN`、`±Infinity`、非數字字串(`'abc'`、`''`、`'-'`、`'NP'`、`'0x10'`、`'1e400'`、`'Infinity'`、`'true'`)、布林、物件、陣列、BigInt、包裝物件一律無效;**不以 0 取代**(K8)。有效之數字字串以 `Number()` 轉為數字再寫出(K4,`' 12 '` 寫 `12`)。`mat`、`type` 缺漏(`undefined`)寫 `0`,有給(含 `null`)須為有效數字,**不限整數**(Tecplot 變數為浮點,既有輸出可含小數,與 w-mesh-vtk 之「整數」不同)。node 非物件(`null`、數字、字串、陣列)以 x 無效報告。訊息 `invalid mnes[i].nodes[j].<k>: must be a valid number`。數值以雙精度浮點數表示:位數超過者(如 `'9007199254740993'`)寫出最接近之雙精度值(`9007199254740992`),不拒收、不原字串照寫(README、JSDoc 已載)。
-- 殘餘:節點之 5 個欄位於檢測與寫出各讀一次(不快照 400 萬節點),只有存取器(getter)可使兩次不同;各 mne 之 `name`、`nodes`、`eles` 已只讀一次(R-WT-01)。
-- 盤點:`rg -n "isenum|Number\(get" src/WMeshTecplot.mjs`
+- 殘餘:節點之 5 個欄位於檢測與複製(`copyMne`)各讀一次,只有存取器(getter)可使兩次不同;各 mne 之 `name`、`nodes`、`eles` 已只讀一次(R-WT-01)。
+- 盤點:`rg -n "isenum|Number\(get" src/WMeshTecplot.mjs`;`Number(get` 5 處皆於 `copyMne` 內
 - 站點全集:檢測 2 處(x/y/z 迴圈、mat/type 迴圈)、寫出轉換 5 處(`Number(get(node, …))`)——已套 5/5;寫出與檢測之欄位集合相同(x、y、z、mat、type)。
 - 狀態:已套。
 - 測試:`test/write.test.mjs`〈invalid node values〉:x、y、z 各 21 種無效值(`BAD_NUMS`)＋缺漏＋明確 `undefined`,mat、type 各 21 種,非物件 node 5 種,多筆索引;數字字串轉換一案(含 `' 12 '`、`'1e3'`、`'010'`、`'+7'`、`'.5'`、`'5.'`);雙精度一案(「the number is a double-precision number …」)。
@@ -35,7 +35,7 @@
 ### R-WT-03 ele 之 nodes 必為 8 個 1~節點數之整數編號(`ET=brick`)
 
 - 規則:`get(ele, 'nodes')` 須為一般陣列(`isarr`,只收 `[object Array]`;型別化陣列如 `Int32Array` 拒收——舊版以 `join` 偶然可寫出,README〈Breaking changes〉已載)且恰 8 個(`NODES_PER_ELE`),每個以 `iseint(v, { min: 1, max: nd })` 判定(`nd` 為**同一 mne** 之節點數;整數字串亦可,寫出轉為數字)。ele 非物件或缺 `nodes` 以陣列無效報告。訊息 `invalid mnes[i].eles[j].nodes: must be an array of 8 node numbers`、`invalid mnes[i].eles[j].nodes[k]: must be a node number (an integer from 1 to the number of nodes)`。同一 ele 內重複編號(退化六面體)不拒收(屬網格品質)。
-- 盤點:`rg -n "NODES_PER_ELE|iseint|map\(get\(ele" src/WMeshTecplot.mjs`
+- 盤點:`rg -n "NODES_PER_ELE|iseint|Number\(vs" src/WMeshTecplot.mjs`;寫出轉換 `Number(vs[k])` 1 處,於 `copyMne` 內
 - 站點全集:檢測 2 處(陣列、編號)、寫出轉換 1 處——已套 3/3。
 - 狀態:已套。
 - 測試:`test/write.test.mjs`〈invalid element nodes〉5 案(缺漏／非陣列／個數不符、ele 非物件、8 個位置逐一 × 12 種無效值、邊界 1 與節點數、節點數取同一 mne 者)。
@@ -63,12 +63,14 @@
 
 ### R-WT-06 整檔取代:暫存檔 → 關閉 → 改名;失敗不截斷既有檔、不留半檔、串流必結束
 
-- 規則:寫入與輸出檔同資料夾(同磁碟)之暫存檔,檔名由 wsemi `genTmpFilePath('tmp', { fd, prefix: '<輸出檔名>.' })` 產生(前綴超過 150 個 UTF-8 位元組即截短,故輸出檔名達 255 字元亦寫得出;2026-12-24 前為「輸出檔名＋隨機碼」相接,219 字元起即開檔失敗;輸出檔名含 wsemi 不收為前綴之字元〔如 DEL〕者省略前綴,只影響暫存檔之名稱,照常寫出),`bdw.end()` 之 Promise 與 `pm` 皆等完成(串流已 close)後才 `fsRenameFileSafe(tmp, 目標, { overwrite: true })`;寫入或改名失敗即 `fsDeleteFileSafe(tmp)` 後重拋(寫入失敗拋 `pm` 之 reject 值,改名失敗拋其 `error`;wsemi 1.9.128 起兩者除引數無效外皆為 Error,系統錯誤與狀態不合者帶 `code`,訊息不變,不帶輸入值),目標維持原狀。寫入階段(表頭與各 ZONE 之 `bdw.write`)以 try/catch 包住:同步例外(如串流已銷毀、存取子拋錯)亦先 `bdw.end()`、等 `pm` 與 `pmEnd`、刪暫存檔,再重拋;同步例外與 `pm` 之 reject 並存時優先拋同步例外。**是否失敗以旗標 `bErr` 記錄,不以錯誤值判定**:拋出或拒絕之值可為 `null`、`undefined`、`0`、`''`(如輸入之存取器所拋),以值判斷會把寫了一半之檔當成完成而取代既有檔;該值原樣 reject。暫存與取代用**同一解析後路徑**(`..`)。目標為連結(符號連結、junction)時 `fsRenameFileSafe` 拒收,故 reject(舊版穿過連結寫入)。多個 mne 寫入同一檔之各個 ZONE,故只有一個暫存檔。成功值為 `undefined`(同舊版)。
-- 殘餘:暫存檔刪除失敗(占用)時殘留不另報;同一目標之並行寫入未處理(後完成者取代先完成者,與舊版「互相截斷」相比無半檔);串流寫入未做背壓(`fsBuildWriteStreamText` 之既有行為;全樣本寫出時行程 RSS 約 1.5 GB,但該量含已解析之網格〔堆積約 1 GB〕,未單獨量測寫出本身之增量,故不能據此斷言背壓之成本)。
-- 盤點:`rg -n "fpTmp|fsRenameFileSafe|fsDeleteFileSafe|await pm" src/WMeshTecplot.mjs`;失敗之判定:`rg -n "bErr|catch \(" src/WMeshTecplot.mjs`,`catch` 2 處皆設 `bErr`。`src/` 其餘 `catch` 4 處(皆於 `execExportPng.mjs`)不以錯誤值判定成敗:3 處回固定值,1 處(`runTecplot`)以 `onTrace` 之旗標判定後重拋(`rg -n "catch \(" src` 共 6 處)。
+- 規則:寫入與輸出檔同資料夾(同磁碟)之暫存檔,檔名由 wsemi `genTmpFilePath('tmp', { fd, prefix: '<輸出檔名>.' })` 產生(前綴超過 150 個 UTF-8 位元組即截短,故輸出檔名達 255 字元亦寫得出;2026-12-24 前為「輸出檔名＋隨機碼」相接,219 字元起即開檔失敗;輸出檔名含 wsemi 不收為前綴之字元〔如 DEL〕者省略前綴,只影響暫存檔之名稱,照常寫出),`bdw.end()` 之 Promise 與 `pm` 皆等完成(串流已 close)後才 `fsRenameFileSafe(tmp, 目標, { overwrite: true })`;寫入或改名失敗即 `fsDeleteFileSafe(tmp)` 後重拋(寫入失敗拋 `pm` 之 reject 值,改名失敗拋其 `error`;wsemi 1.9.128 起兩者除引數無效外皆為 Error,系統錯誤與狀態不合者帶 `code`,訊息不變,不帶輸入值),目標維持原狀。寫入階段(表頭與各 ZONE 之 `bdw.write`)以 try/catch 包住:同步例外(如串流已銷毀、存取子拋錯)亦先 `bdw.end()`、等 `pm` 與 `pmEnd`、刪暫存檔,再重拋;同步例外與 `pm` 之 reject 並存時優先拋同步例外。**是否失敗以旗標 `bErr` 記錄,不以錯誤值判定**:拋出或拒絕之值可為 `null`、`undefined`、`0`、`''`(如輸入之存取器所拋),以值判斷會把寫了一半之檔當成完成而取代既有檔;該值原樣 reject。暫存與取代用**同一解析後路徑**(`..`)。目標為連結(符號連結、junction)或資料夾時無法取代,於全部檢測之後、開暫存檔之前以 `fsGetEntryKind` 判定而拒收(晚於 1.0.108;連結 `EINVAL`、資料夾 `EISDIR`,訊息同 `fsRenameFileSafe` 所報之 `invalid fpNew: must be a file or not exist`);其後才變成連結或資料夾者,仍由 `fsRenameFileSafe` 拒收。`fsRenameFileSafe` 對引數無效(檔名含孤立之代理字元、Windows 上含冒號)回說明字串,一律包成 `Error` 才拋出(晚於 1.0.108)。多個 mne 寫入同一檔之各個 ZONE,故只有一個暫存檔。成功值為 `undefined`(同舊版)。
+- 分段與等候(晚於 1.0.108;同族 w-mesh-vtk 之 `writeVtk`):各行由產生器 `genLines` 逐列產生,每滿 `CHUNK`(1024×1024 個字元,含換行)併為一次 `bdw.write`;回 `false` 時 `await bdw.drain()` 才續,待寫之內容即不隨輸出檔之大小增加。等候期間讓出事件圈,故於第一次等候之前(與呼叫同一輪)以 `copyMne` 把全部數值複製成 `Float64Array`,寫出時只讀副本:呼叫後改動輸入不影響輸出,亦不會把未經檢測之值寫入檔案。
+- 殘餘:暫存檔刪除失敗(占用)時殘留不另報;同一目標之並行寫入未處理(後完成者取代先完成者,與舊版「互相截斷」相比無半檔);串流失敗後仍產完其餘文字(`write` 不動作)才結束;數值之副本每節點 40 位元組、每元素 64 位元組,於寫出期間佔用。
+- 盤點:分段與等候 `rg -n "bdw\.(write|drain)\(|copyMne\(|genLines\(" src/WMeshTecplot.mjs`,`bdw.write(` 2 處(滿一段者 1、其餘 1),前者之回傳值決定是否等候。連結與資料夾 `rg -n "fsGetEntryKind\(" src` 1 處,位於 `genTmpFilePath(` 之前。拋出 wsemi 回傳之 `error` 者 `rg -n "r\.error" src`:`WMeshTecplot.mjs`、`convertLay.mjs` 各 1 處拋出,皆先判 `instanceof Error`。`rg -n "fpTmp|fsRenameFileSafe|fsDeleteFileSafe|await pm" src/WMeshTecplot.mjs`;失敗之判定:`rg -n "bErr|catch \(" src/WMeshTecplot.mjs`,`catch` 2 處皆設 `bErr`。`src/` 其餘 `catch` 4 處(皆於 `execExportPng.mjs`)不以錯誤值判定成敗:3 處回固定值,1 處(`runTecplot`)以 `onTrace` 之旗標判定後重拋(`rg -n "catch \(" src` 共 6 處)。
 - 站點全集:暫存路徑 1、串流建立 1、等待 `pm`/`pmEnd` 2、失敗刪除 2、改名 1——已套。
 - 狀態:已套。
-- 測試:`test/write.test.mjs`〈writing is all-or-nothing〉15 案(寫入階段拋出 `null`、`undefined`、`0`、`''`、`false`、`NaN`、Error 皆為失敗而舊檔不變、串流以 `undefined` 或 `null` 失敗亦同、同步例外優先於其後之串流錯誤、含不收為前綴之字元之檔名照常寫出、長檔名〔219、255 字元、中文 253 位元組〕寫得出且暫存檔名不超過 255 位元組、第 2 個 zone 無效不截斷、無串流殘留〔斷言 `createWriteStream` 0 次〕、寫入階段同步拋錯〔串流已結束、暫存檔已刪、舊檔不變〕、只讀一次、成功只留目標、獨占鎖目標〔僅 Windows;探測只改名一次,未被擋則改回並略過〕、close 先於 rename、junction、串流中途注入失敗〔斷言 reject 原因〕、失敗〔驗證失敗與 I/O 失敗各一〕後可再寫同目標且位元組等於預期)。
+- 測試(分段與等候):`test/write.test.mjs`〈the text is written in pieces of about 1 MB …〉6 案(小網格一次寫完;恰滿 1 MB 之行為段界、恰 2 MB 為兩段;多個網格共用分段且次序不變;以寫入極慢之替身證明待寫量約為一段而非整份輸出;寫出期間改動輸入不影響內容;上層不存在且多段時以 `ENOENT` reject 而無未處理之拒絕)。
+- 測試:`test/write.test.mjs`〈writing is all-or-nothing〉18 案(目標於檢測期間變成資料夾者於開暫存檔前拒收;寫出期間變成連結者改名時拒收;只有 wsemi 才拒之檔名以 `Error` reject 且不留暫存檔;寫入階段拋出 `null`、`undefined`、`0`、`''`、`false`、`NaN`、Error 皆為失敗而舊檔不變、串流以 `undefined` 或 `null` 失敗亦同、同步例外優先於其後之串流錯誤、含不收為前綴之字元之檔名照常寫出、長檔名〔219、255 字元、中文 253 位元組〕寫得出且暫存檔名不超過 255 位元組、第 2 個 zone 無效不截斷、無串流殘留〔斷言 `createWriteStream` 0 次〕、寫入階段同步拋錯〔串流已結束、暫存檔已刪、舊檔不變〕、只讀一次、成功只留目標、獨占鎖目標〔僅 Windows;探測只改名一次,未被擋則改回並略過〕、close 先於 rename、junction〔未開任何串流〕、串流中途注入失敗〔斷言 reject 原因〕、失敗〔驗證失敗與 I/O 失敗各一〕後可再寫同目標且位元組等於預期)。
 
 ### R-WT-07 readTecplot 空殼:明確 reject
 
@@ -99,21 +101,21 @@
 
 ### R-LAY-02 convertLay 之四個參數先檢測才讀寫;輸出整檔取代;未帶入之切片設定須提醒(晚於 1.0.107)
 
-- 規則一(檢測):`chkInput` 依序檢測 `fpInLay`(格式)→`fnInDat`→`type`→`fpOutLay`→`fpInLay` 之檔案存在,全部通過才讀取範本與來源 lay;無效即 `throw Error`,不讀檔、不建立檔案、不動既有輸出檔,訊息只帶參數名與種類。`fpInLay` 為 `chkPath` 之 V19 原文與 `must be an existing file`(`chkFpIn`,見 R-LAY-03);`fnInDat` 為 `must be a non-empty string`,含單引號、雙引號或控制字元者 `must be a single-line string without quotes or control characters`(範本以引號括住名稱,反斜線照舊接受);`type` 為 `must be one of 'mesh', 'hole', 'slice'`;`fpOutLay` 為 `chkPath` 之原文、`must be a file path`(既存資料夾、以分隔符結尾)與 R-WT-09 之名稱訊息。
+- 規則一(檢測):依序檢測 `fpInLay`(格式)→`fnInDat`→`type`→`fpOutLay`(以上 `chkInput`)→`fpOutLay` 之上層資料夾已存在(`chkFdOut`,晚於 1.0.108)→`fpInLay` 之檔案存在,全部通過才讀取範本與來源 lay;無效即 `throw Error`,不讀檔、不建立檔案、不動既有輸出檔,訊息只帶參數名與種類。`fpInLay` 為 `chkPath` 之 V19 原文與 `must be an existing file`(`chkFpIn`,見 R-LAY-03);`fnInDat` 為 `must be a non-empty string`,含單引號、雙引號或控制字元者 `must be a single-line string without quotes or control characters`(範本以引號括住名稱,反斜線照舊接受);`type` 為 `must be one of 'mesh', 'hole', 'slice'`;`fpOutLay` 為 `chkPath` 之原文、`must be a file path`(既存資料夾、以分隔符結尾)與 R-WT-09 之名稱訊息。上層資料夾以 wsemi `fsChkFileTarget`(`atomic`、`createParent: false`、`followLink: true`,與規則二之寫入同一實作、同一選項)判定,只取 `invalid fpOutLay: must be in an existing folder` 一種結果(`code` 為 `ENOENT`,上層為檔案者 `ENOTDIR`);其他不可寫入之情形(如唯讀檔)仍由寫入時回報,不改變其先後。
 - 規則二(寫出):輸出以 wsemi `fsWriteTextAtomic(fpOutLay, c, { name: 'fpOutLay', createParent: false, followLink: true })` 整檔取代,失敗時既有檔不變、不留暫存檔;不以 `fs.writeFileSync` 寫輸出。`createParent: false`:上層資料夾不存在者照舊視為失敗,不代為建立;`followLink: true`:輸出為指向檔案之連結時照舊寫入其所指之檔而連結保留。`fpOutLay` 與 `fpInLay` 同一檔者可用(先讀完才寫)。
 - 規則三(提醒):slice 型之來源缺少而沿用範本預設者、來源有值而範本無對應處故未寫入輸出者,兩者皆列於同一則 `console.log`(`[convertLay] slice提醒: …`,寫明是哪些設定鍵),訊息不含來源 lay 之路徑;兩者皆無則不輸出。
-- 盤點:`rg -n "writeFileSync|fsWriteTextAtomic\(" src` 應為 `convertLay.mjs` 之 `fsWriteTextAtomic(` 1 處與 `execExportPng.mjs` 之巨集暫存檔 `fs.writeFileSync(` 1 處(另 1 行註解);`rg -n "RE_BAD_FN|chkInput" src/convertLay.mjs` 為定義與使用各 1(另註解);`rg -n "console.log\(" src/convertLay.mjs` 1 處。
+- 盤點:`rg -n "writeFileSync|fsWriteTextAtomic\(" src` 應為 `convertLay.mjs` 之 `fsWriteTextAtomic(` 1 處與 `execExportPng.mjs` 之巨集暫存檔 `fs.writeFileSync(` 1 處(另 1 行註解);`rg -n "RE_BAD_FN|chkInput|chkFdOut" src/convertLay.mjs` 為定義與使用各 1(另註解),`chkFdOut(` 之使用位於 `chkFpIn(` 之前;`rg -n "console.log\(" src/convertLay.mjs` 1 處。
 - 殘餘:來源 lay 存在而讀取失敗(如權限不足、於檢測後被移走)時,為 Node 之原生錯誤。
 - 狀態:已套。
-- 測試:`test/unit-convertLay.test.mjs`〈fpInLay and fpOutLay: checked before reading or writing anything〉3 案(順序案以 `fs.readFileSync` 之呼叫數 0 為證並附對照;`fpOutLay` 案之來源 lay 為無法解析者,證明先於讀取來源)、〈fpOutLay is replaced as a whole〉7 案(寫到一半失敗、同一檔、相對路徑、上層不存在、只有 wsemi 寫檔函數才拒收之位置、junction、檔案連結〔無建立權限時略過〕)、〈fnInDat〉3 案、〈type〉1 案、〈slice …〉之提醒 3 案。
+- 測試:`test/unit-convertLay.test.mjs`〈fpInLay and fpOutLay: checked before reading or writing anything〉3 案(順序案以 `fs.readFileSync` 之呼叫數 0 為證並附對照;`fpOutLay` 案之來源 lay 為無法解析者,證明先於讀取來源)、〈fpOutLay is replaced as a whole〉9 案(寫到一半失敗、同一檔、相對路徑、上層不存在、上層資料夾先於來源 lay〔三種 type × 來源不存在、無法解析、有效 × 上層不存在、上層為檔案,讀檔 0 次〕、上層為目錄連結者可用、只有 wsemi 寫檔函數才拒收之位置、junction、檔案連結〔無建立權限時略過〕)、〈fnInDat〉3 案、〈type〉1 案、〈slice …〉之提醒 3 案。
 
 ### R-LAY-03 parseViewData、parseSliceData 與輸入檔之檢測(晚於 1.0.107)
 
-- 規則:讀取使用端所給之檔案或把它交給外部程式之前,一律先經 `src/_chkFpIn.mjs` 之 `chkFpIn(fp, 名稱)`(`chkPath` 之 `nonBlank`,再以 `fsIsFile` 依連結所指判定存在):無效即拋 `invalid <名稱>: must be …`,檔案不存在或為資料夾者 `must be an existing file`,訊息不含路徑(未先檢測時,讀檔之原生錯誤其訊息含完整路徑)。`parseViewData` 之 19 鍵須為有效之十進位數字(`isenum`;`isnum` 會收 `0x10`、`1e400` 等,不可用),缺少或無效者 `invalid <鍵>: must be a valid number`,不回顯其值;回傳值為去頭尾空白之字串,寫法照來源。`parseSliceData` 只回傳解析到之鍵,缺者不拋錯。
+- 規則:讀取使用端所給之檔案或把它交給外部程式之前,一律先經 `src/_chkFpIn.mjs` 之 `chkFpIn(fp, 名稱)`(`chkPath` 之 `nonBlank`,再以 `fsIsFile` 依連結所指判定存在):無效即拋 `invalid <名稱>: must be …`,檔案不存在或為資料夾者 `must be an existing file`,訊息不含路徑(未先檢測時,讀檔之原生錯誤其訊息含完整路徑)。`parseViewData` 之 19 鍵須為有效之十進位數字(`isenum`;`isnum` 會收 `0x10`、`1e400` 等,不可用),缺少或無效者 `invalid <鍵>: must be a valid number`,不回顯其值;回傳值為去頭尾空白之字串,寫法照來源。`parseSliceData` 只回傳解析到之鍵,缺者不拋錯;解析到者須有效(晚於 1.0.108):切片座標以同一判定 `isenum`(`invalid SLICE1_START_X: must be a valid number`),中間切片數以 `iseint`(`invalid SLICE1_NUMINTER: must be an integer`),範本無對應處之設定亦同,不回顯其值。
 - 盤點:`rg -n "chkFpIn\(" src` 應 4 處(`convertLay`、`parseViewData`、`parseSliceData`、`execExportPng` 各 1),已套 4/4;`rg -n "readFileSync\(" src` 應 4 處:範本 1、`batch.log` 1、來源 lay 2(後 2 處皆在 `chkFpIn` 之後);`rg -nw "isnum" src` 應 0 處。
 - 已知落差:來源 lay 之 `XDETAIL` 等區塊於 `RANGEMIN` 之前有他行(如 `SHOWAXIS`)者,`parseViewData` 判為缺少而拋錯(只認固定之行序,新舊版皆然)。
 - 狀態:已套。
-- 測試:`test/unit-convertLay.test.mjs`〈the view settings of the source lay〉5 案(含來源 lay 為連結者照常讀取:檔案連結須有權限才能建立,以真實目錄連結之狀態代替其 `lstat` 結果)。
+- 測試:`test/unit-convertLay.test.mjs`〈the view settings of the source lay〉5 案(含來源 lay 為連結者照常讀取:檔案連結須有權限才能建立,以真實目錄連結之狀態代替其 `lstat` 結果);〈slice …〉之切片值 2 案(無效值 31 組各給 `convertLay` 與 `parseSliceData`,既有輸出檔不變,`mesh` 型不受影響;有效值照來源之寫法寫出)。
 
 ### 盤查報告 w-mesh-tecplot 站(MT1~MT11)之處置
 

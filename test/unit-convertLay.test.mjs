@@ -251,6 +251,62 @@ describe('convertLay', function() {
             assert.deepStrictEqual(logs, ['[convertLay] slice提醒: 來源lay之下列切片設定於範本無對應處, 未帶入輸出: SLICE3_NUMINTER, SLICE5_NUMINTER'])
         })
 
+        //setSlice, 把來源lay內第g組切片設定之某一值改為v, name為'PRIMARYPOSITION'等座標塊(ax為軸)或'NUMINTERMEDIATESLICES'
+        let setSlice = (c, g, name, ax, v) => {
+            let lines = c.split('\n')
+            let k = lines.findIndex((t) => new RegExp(`^\\$!SLICEATTRIBUTES\\s+${g}\\b`).test(t))
+            k = lines.findIndex((t, i) => i > k && t.trim().startsWith(name))
+            k += ax === '' ? 0 : 2 + ['X', 'Y', 'Z'].indexOf(ax)
+            assert.ok(lines[k].trim().startsWith(ax === '' ? name : `${ax} = `), lines[k]) //夾具自檢: 確為該設定之行
+            lines[k] = lines[k].replace(/=[^\r\n]*/, () => `= ${v}`)
+            return lines.join('\n')
+        }
+
+        it('a slice position that is not a valid number, or a number of intermediate slices that is not an integer: throws with the name of the setting only, nothing is written', function() {
+            let tpl = fill(rdTmp('slice'), { ...KP, fn: 'abc.dat' })
+            let cases = []
+            for (let v of ['0x10', 'secret-text', '1e400', '1e-400', 'Infinity', 'NaN', '1,5']) {
+                cases.push([setSlice(tpl, 1, 'PRIMARYPOSITION', 'X', v), 'invalid SLICE1_PRIMARY_X: must be a valid number'])
+                cases.push([setSlice(tpl, 2, 'STARTPOSITION', 'Y', v), 'invalid SLICE2_START_Y: must be a valid number'])
+                cases.push([setSlice(tpl, 8, 'ENDPOSITION', 'Z', v), 'invalid SLICE8_END_Z: must be a valid number'])
+            }
+            for (let v of ['2.5', '1e-1', '0x10', 'secret-text', 'Infinity']) {
+                cases.push([setSlice(tpl, 1, 'NUMINTERMEDIATESLICES', '', v), 'invalid SLICE1_NUMINTER: must be an integer'])
+                cases.push([addNumInter(tpl, 3, v), 'invalid SLICE3_NUMINTER: must be an integer']) //範本無對應處者亦同
+            }
+            for (let [c, msg] of cases) {
+                let fd = mkd()
+                let fpIn = path.join(fd, 'in.lay')
+                let fpOut = path.join(fd, 'out.lay')
+                fs.writeFileSync(fpIn, c, 'utf8')
+                fs.writeFileSync(fpOut, 'OLD', 'utf8')
+                let logs = capture(() => {
+                    assert.throws(() => convertLay(fpIn, 'abc.dat', 'slice', fpOut), isErr(msg))
+                    assert.throws(() => parseSliceData(fpIn), isErr(msg))
+                })
+                assert.deepStrictEqual(logs, [])
+                assert.strictEqual(fs.readFileSync(fpOut, 'utf8'), 'OLD')
+                assert.deepStrictEqual(fs.readdirSync(fd).sort(), ['in.lay', 'out.lay'])
+                convertLay(fpIn, 'abc.dat', 'mesh', fpOut) //對照: 不用切片設定之類型不受影響
+                assert.strictEqual(fs.readFileSync(fpOut, 'utf8'), fill(rdTmp('mesh'), { ...KP, fn: 'abc.dat' }))
+            }
+        })
+
+        it('valid slice values of any notation are carried over as they are written', function() {
+            let fd = mkd()
+            let fpIn = path.join(fd, 'in.lay')
+            let fpOut = path.join(fd, 'out.lay')
+            let c = fill(rdTmp('slice'), { ...KP, fn: 'abc.dat' })
+            for (let [name, ax, v] of [['PRIMARYPOSITION', 'X', '-1.00689E-020'], ['STARTPOSITION', 'Y', '203286.47130000001'], ['ENDPOSITION', 'Z', '.5'], ['NUMINTERMEDIATESLICES', '', '0']]) {
+                c = setSlice(c, 1, name, ax, v)
+            }
+            fs.writeFileSync(fpIn, c, 'utf8')
+            convertLay(fpIn, 'abc.dat', 'slice', fpOut)
+            assert.strictEqual(fs.readFileSync(fpOut, 'utf8'), c)
+            let r = parseSliceData(fpIn)
+            assert.deepStrictEqual([r.SLICE1_PRIMARY_X, r.SLICE1_START_Y, r.SLICE1_END_Z, r.SLICE1_NUMINTER], ['-1.00689E-020', '203286.47130000001', '.5', '0'])
+        })
+
         it('missing settings and settings without a place are reported in one message, without the path of the source lay', function() {
             let fd = mkd()
             let fpIn = path.join(fd, 'in.lay')
@@ -435,6 +491,75 @@ describe('convertLay', function() {
                 return true
             })
             assert.deepStrictEqual(fs.readdirSync(fd).sort(), ['in.lay', 'out.lay'])
+        })
+
+        it('the folder of fpOutLay is checked before the source lay is read: its message comes first also when the source has a problem', function() {
+            let { fd, fpIn } = mkIn()
+            let fpBad = path.join(fd, 'bad.lay')
+            fs.writeFileSync(fpBad, 'no settings', 'utf8')
+            let calls = 0
+            let readFileSync = fs.readFileSync
+            fs.readFileSync = function(...args) {
+                calls++
+                return readFileSync.apply(this, args)
+            }
+            try {
+                for (let type of ['mesh', 'hole', 'slice']) {
+                    for (let fpSrc of [fpBad, path.join(fd, 'none.lay'), fpIn]) { //無視角設定、不存在、有效
+                        for (let [fpTar, code] of [[path.join(fd, 'new', 'o.lay'), 'ENOENT'], [path.join(fpIn, 'o.lay'), 'ENOTDIR']]) { //上層不存在、上層為檔案
+                            assert.throws(() => convertLay(fpSrc, 'abc.dat', type, fpTar), (err) => {
+                                assert.deepStrictEqual([err instanceof Error, err.message, err.code], [true, 'invalid fpOutLay: must be in an existing folder', code])
+                                return true
+                            })
+                        }
+                    }
+                }
+                assert.strictEqual(calls, 0)
+                assert.throws(() => convertLay(fpBad, 'abc.dat', 'mesh', path.join(fd, 'o.lay')), isErr('invalid XDETAIL_RANGEMIN: must be a valid number')) //對照: 上層存在者才輪到來源lay
+                assert.ok(calls > 0)
+            }
+            finally {
+                fs.readFileSync = readFileSync
+            }
+            assert.deepStrictEqual(fs.readdirSync(fd).sort(), ['bad.lay', 'in.lay', 'out.lay'])
+        })
+
+        //連結寫入其所指之檔, 故所指之位置之上層不存在者亦先於來源lay拒收(目錄連結可指向尚不存在之位置)
+        it('fpOutLay is a link into a folder that does not exist: its message comes first also when the source has a problem', function() {
+            if (process.platform !== 'win32') {
+                this.skip()
+            }
+            let { fd } = mkIn()
+            let fpLink = path.join(fd, 'jn')
+            fs.symlinkSync(path.join(fd, 'gone', 'o.lay'), fpLink, 'junction')
+            try {
+                assert.throws(() => convertLay(path.join(fd, 'none.lay'), 'abc.dat', 'mesh', fpLink), (err) => {
+                    assert.deepStrictEqual([err instanceof Error, err.message, err.code], [true, 'invalid fpOutLay: must be in an existing folder', 'ENOENT'])
+                    return true
+                })
+                assert.deepStrictEqual(fs.readdirSync(fd).sort(), ['in.lay', 'jn', 'out.lay'])
+            }
+            finally {
+                fs.unlinkSync(fpLink) //只移除連結
+            }
+        })
+
+        it('the folder of fpOutLay may be a link to a folder (junction)', function() {
+            if (process.platform !== 'win32') {
+                this.skip()
+            }
+            let { fd, fpIn } = mkIn()
+            let fdTar = path.join(fd, 'tar')
+            let fdLink = path.join(fd, 'jn')
+            fs.mkdirSync(fdTar)
+            fs.symlinkSync(fdTar, fdLink, 'junction')
+            try {
+                convertLay(fpIn, 'abc.dat', 'mesh', path.join(fdLink, 'o.lay'))
+                assert.deepStrictEqual(fs.readdirSync(fdTar), ['o.lay'])
+            }
+            finally {
+                fs.rmdirSync(fdLink) //只移除連結
+            }
         })
 
         it('a location that only the file functions of wsemi reject: throws an Error with their message', function() {

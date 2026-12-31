@@ -82,13 +82,13 @@ wmt.writeTecplot(m, fpOut)
 ```alias
 import execExportPng from 'w-mesh-tecplot/src/execExportPng.mjs'
 
-//opt.fpExe defaults to 'C:\\Program Files\\Tecplot\\Tec360 2013R1\\bin\\tec360.exe'
+//opt.fpExe defaults to 'C:\\Program Files\\Tecplot\\Tec360 2013R1\\bin\\tec360.exe'; give it when Tecplot is installed elsewhere
 //opt.timeoutMs: give up when Tecplot has not finished within this time (no limit when it is not given)
 await execExportPng('./ttt.lay', './out.png', { widthPic: 1000, timeoutMs: 600000 })
 ```
 - All input is checked before a temporary file is created and before Tecplot is started; an invalid input rejects with an `Error` that names the parameter and does not repeat the value:
   - `fpLay` must be an existing file. `fpOut` must be a file path: not an existing folder, not ending with a path separator, and not the same file as `fpLay` (`invalid fpOut: must not be the same file as fpLay`; another case of letters or a path through a linked folder is noticed too).
-  - `opt.fpExe` decides which program is started, so an invalid value or a missing file is rejected (`invalid opt.fpExe: ...`) and does not fall back to the default. An invalid `opt.head`, `opt.widthPic` (an integer greater than 0) or `opt.timeoutMs` (an integer from 1 to 2147483647) is taken as not given; set `opt.debug` to `true` to be told about it (`opt.funLog` receives the message, `console.warn` when it is not given).
+  - `opt.fpExe` decides which program is started, so an invalid value or a missing file is rejected (`invalid opt.fpExe: ...`) and does not fall back to the default; a link to the program may be given. When it is not given and there is no program at the default location, the message is `no Tecplot executable at the default location: give its location in opt.fpExe`. An invalid `opt.head`, `opt.widthPic` (an integer greater than 0) or `opt.timeoutMs` (an integer from 1 to 2147483647) is taken as not given; set `opt.debug` to `true` to be told about it (`opt.funLog` receives the message, `console.warn` when it is not given).
   - The path of the current working directory is written into the Tecplot macro, so it must not contain a single quote: `invalid working directory: must not contain a single quote or control characters`.
 - When `opt.timeoutMs` is given and Tecplot does not finish in time (for example it waits for a license), Tecplot and the programs it started are ended, the temporary files are removed, and the call rejects with `Error('Tecplot did not finish within opt.timeoutMs')` whose `code` is `ETIMEDOUT`; an existing `fpOut` is left as it is.
 - The exported png is moved to `fpOut` in three steps, so `fpOut` may be on another drive than the working directory: (1) copy it to a temporary copy `_tecplot_out_*.png` in the folder of `fpOut` (the folder is created if missing); (2) delete the old `fpOut` if it is a file (overwrite); (3) rename the temporary copy to `fpOut` inside that folder.
@@ -96,8 +96,8 @@ await execExportPng('./ttt.lay', './out.png', { widthPic: 1000, timeoutMs: 60000
 - `fpOut` (and `fpLay`) given as relative paths are resolved against the working directory at the time of the call.
 - On Windows, an `fpOut` with a name that ends with a dot or a space, or with a reserved name without an extension (such as `nul`), is rejected before Tecplot is started, with an error starting with `invalid fpOut: `; an existing file of such a name is left as it is.
 - If Tecplot exits normally (exit code 0) but does not produce the png, it throws an error starting with `can not export fpOut[`. Tecplot batch mode writes its error reason to `batch.log` in the current working directory (on success too); when `batch.log` appears to have been written by this run (its modification time or size changed), the lines starting with `Err` are appended to the message as `, batch.log: Err: ...`. This is a heuristic: it cannot tell a write by another process apart, and a rewrite with the same modification time and size is not noticed.
-- If Tecplot cannot be started or exits with a non-zero code, the promise rejects with the string returned by `execProcess` (`spawn[...]:` or `code[N]:` followed by the output); `batch.log` is not appended in this case.
-- The temporary macro and png (`_tecplot_export_*.mcr`, `_tecplot_pic_*.png`) are created in the current working directory and removed whether the call succeeds or fails. Their names (and that of the temporary copy) contain a timestamp in seconds plus a random code, so several calls may run at the same time in the same working directory; they still share `batch.log` (see above).
+- If the program exists but cannot be started (a program that does not exist is reported as above), or exits with a non-zero code, the promise rejects with the string returned by `execProcess` (`spawn[...]:` or `code[N]:` followed by the output); `batch.log` is not appended in this case.
+- The temporary macro and png (`_tecplot_export_*.mcr`, `_tecplot_pic_*.png`) are created in the current working directory and removed whether the call succeeds or fails. Their names (and that of the temporary copy) contain the process number and a random code, so several calls may run at the same time in the same working directory; they still share `batch.log` (see above).
 - Requirements of Tecplot 360 2013R1 (observed on the machine where this was reported, not checked by this package):
   - The x64 `tec360.exe` needs the Visual C++ 2005 SP1 MFC runtime (manifest `Microsoft.VC80.MFC` 8.0.50727.4053). When it is missing the process cannot start and the promise rejects with a string starting with `spawn[UNKNOWN]:`.
   - The environment variable `TEC_360_2013R1` must be set to the Tecplot installation folder. When it is unset, or points to a folder without the font files, no png is produced and `batch.log` contains `Err: Cannot find font input file`.
@@ -110,8 +110,9 @@ import convertLay from 'w-mesh-tecplot/src/convertLay.mjs'
 //type: 'mesh', 'hole' or 'slice'
 convertLay('./ttt.lay', 'abc.dat', 'mesh', './out_mesh.lay')
 ```
-- The four parameters are checked before anything is read or written; an invalid one throws an `Error` that names the parameter. The data set name must not contain a quote or a control character.
+- The four parameters are checked before anything is read or written, including whether the folder of `fpOutLay` exists (`invalid fpOutLay: must be in an existing folder`); an invalid one throws an `Error` that names the parameter. The data set name must not contain a quote or a control character.
 - The output is written to a temporary file first and replaces `fpOutLay` as a whole, so a failed write leaves the old file as it is. `fpOutLay` may be the same file as `fpInLay`. Its folder must exist.
+- The view settings of the source, and for the type `'slice'` its slice positions, must be valid numbers, and the number of intermediate slices must be an integer; otherwise an `Error` names the setting, for example `invalid SLICE1_START_X: must be a valid number`.
 - For the type `'slice'`, one message on the console lists the slice settings that the source lacks (the template values are kept) and those that the template has no place for (they are not carried over).
 
 ## 用法
@@ -146,6 +147,17 @@ test()
 
 ## Breaking changes
 Valid input made of numbers is written byte for byte as before (the full sample mesh of 4021962 nodes and 667786 elements is checked against the Tecplot file written from it); numeric strings are now written as the double-precision numbers they denote (for example `' 12 '` as `12`). Invalid input that used to be written silently, to corrupt the file, or to fail half way is now rejected before any file is created.
+
+Later than 1.0.108:
+
+* `writeTecplot`: the text is written in pieces of about 1 MB, and the next piece is made after the previous one has been written, so the text waiting to be written does not grow with the size of the file. The file holds the data as they were when the function was called; changing `mnes` afterwards has no effect on it.
+* `writeTecplot`: a target that is a link or a folder is rejected after the input is checked and before the temporary file is opened, with the same message and `code` as before (`invalid fpNew: must be a file or not exist`; `EINVAL` for a link).
+* `writeTecplot`: a target name that only the file functions reject (a lone surrogate; on Windows, a colon) rejects with an `Error` that has this text as its message, no longer with the text itself.
+* `convertLay`, type `'slice'`: a slice position of the source that is not a valid number, or a number of intermediate slices that is not an integer, throws `invalid SLICE1_START_X: must be a valid number` or `invalid SLICE1_NUMINTER: must be an integer` (with the name of the setting). `src/parseSliceData.mjs` does the same.
+* `convertLay`: the folder of `fpOutLay` is checked before the source is read, so `invalid fpOutLay: must be in an existing folder` comes before any message about the source.
+* `execExportPng`: when `opt.fpExe` is not given and there is no program at the default location, the message is `no Tecplot executable at the default location: give its location in opt.fpExe`. The message for a given `opt.fpExe` stays `invalid opt.fpExe: must be an existing file`.
+* `execExportPng`: `opt.fpExe` may be a link to the program.
+* `execExportPng`: the names of the temporary files keep their beginnings (`_tecplot_export_`, `_tecplot_pic_`, `_tecplot_out_`) and are followed by the process number, a dot and a random code.
 
 Later than 1.0.107:
 

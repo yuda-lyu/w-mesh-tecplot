@@ -374,9 +374,11 @@ describe('execExportPng', function() {
                 try {
                     for (let v of [undefined, {}, { fpExe: undefined }, { fpExe: null }]) {
                         asked.length = 0
-                        await assert.rejects(execExportPng(fpLay, './a.png', v), isErrMsg('invalid opt.fpExe: must be an existing file'))
+                        await assert.rejects(execExportPng(fpLay, './a.png', v), isErrMsg('no Tecplot executable at the default location: give its location in opt.fpExe'))
                         assert.strict.equal(asked.length > 0, true)
                     }
+                    //明確給了與預設相同之位置者為「給了而無效」
+                    await assert.rejects(execExportPng(fpLay, './a.png', { fpExe: 'C:\\Program Files\\Tecplot\\Tec360 2013R1\\bin\\tec360.exe' }), isErrMsg('invalid opt.fpExe: must be an existing file'))
                 }
                 finally {
                     Object.assign(fs, origs)
@@ -386,6 +388,63 @@ describe('execExportPng', function() {
             finally {
                 restore()
             }
+        })
+
+        it('opt.fpExe為指向執行檔之連結時照常執行; 指向資料夾之連結視為檔案不存在', async function() {
+            let restore = setEnv({ FAKE_TEC_MODE: 'png' })
+            let fpLink = path.join(fdRun, 'jn')
+            fs.mkdirSync(path.join(fdRun, 'tar'))
+            fs.symlinkSync(path.join(fdRun, 'tar'), fpLink, 'junction')
+            let lstatSync = fs.lstatSync
+            let st = lstatSync(fpLink) //檔案符號連結須有權限才能建立, 以真實目錄連結之狀態作為執行檔本身之狀態(其所指之狀態照舊為真實之執行檔)
+            fs.lstatSync = function(p, ...args) {
+                return p === fpExe ? st : lstatSync.call(this, p, ...args)
+            }
+            try {
+                assert.strict.equal(fs.lstatSync(fpExe).isSymbolicLink(), true)
+                await execExportPng(fpLay, path.join(fdRun, 'a.png'), { fpExe, widthPic: 200 })
+                assert.strict.equal(pngWidth(path.join(fdRun, 'a.png')), 200)
+                await assert.rejects(execExportPng(fpLay, path.join(fdRun, 'b.png'), { fpExe: fpLink }), isErrMsg('invalid opt.fpExe: must be an existing file'))
+                assert.strict.equal(fs.existsSync(path.join(fdRun, 'b.png')), false)
+            }
+            finally {
+                fs.lstatSync = lstatSync
+                fs.rmdirSync(fpLink) //只移除連結
+                restore()
+            }
+        })
+
+        it('三個暫存檔之名稱: 前綴不同、皆含行程編號與隨機碼、互不相同, 位於工作目錄與fpOut之資料夾, 成功後皆已清除', async function() {
+            let restore = setEnv({ FAKE_TEC_MODE: 'png' })
+            let fdOut = path.join(fdRun, 'out')
+            fs.mkdirSync(fdOut)
+            let fps = []
+            let origs = { writeFileSync: fs.writeFileSync, copyFileSync: fs.copyFileSync }
+            fs.writeFileSync = function(fp, ...args) {
+                fps.push(String(fp))
+                return origs.writeFileSync.call(this, fp, ...args)
+            }
+            fs.copyFileSync = function(fpSrc, fpTar, ...args) {
+                fps.push(String(fpSrc), String(fpTar))
+                return origs.copyFileSync.call(this, fpSrc, fpTar, ...args)
+            }
+            try {
+                await execExportPng(fpLay, path.join(fdOut, 'a.png'), { fpExe, widthPic: 200 })
+            }
+            finally {
+                Object.assign(fs, origs)
+                restore()
+            }
+            let ids = [['export', 'mcr', fdRun], ['pic', 'png', fdRun], ['out', 'png', fdOut]].map(([kind, ext, fd], i) => {
+                assert.strict.equal(path.dirname(fps[i]), fd)
+                let m = path.basename(fps[i]).match(new RegExp(`^_tecplot_${kind}_${process.pid}\\.([0-9A-Za-z]{8})\\.${ext}$`))
+                assert.strict.notEqual(m, null, path.basename(fps[i]))
+                return m[1]
+            })
+            assert.strict.equal(new Set(ids).size, 3) //各自取隨機碼
+            assert.strict.equal(fps.length, 3)
+            assert.strict.deepEqual(listTemp(fdRun), [])
+            assert.strict.deepEqual(fs.readdirSync(fdOut), ['a.png'])
         })
 
         it('opt.widthPic: 正整數(含數字字串)寫入巨集, 其餘取預設1000', async function() {
@@ -674,7 +733,7 @@ describe('execExportPng', function() {
                 await assert.rejects(
                     execExportPng(fpLay, fpOut, { fpExe, widthPic: 300 }),
                     (err) => {
-                        isErrWithPrefix('can not move exported png to fpOut[')(err) //修前: 回報成功
+                        isErrWithPrefix(`can not move exported png to fpOut[${fpOut}]: `)(err) //修前: 回報成功; 訊息帶呼叫端給定之fpOut
                         assert.strict.equal(err.message.indexOf('can not overwrite existing file') > 0, true)
                         return true
                     }

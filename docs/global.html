@@ -140,7 +140,7 @@
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="WMeshTecplot.mjs.html">WMeshTecplot.mjs</a>, <a href="WMeshTecplot.mjs.html#line355">line 355</a>
+        <a href="WMeshTecplot.mjs.html">WMeshTecplot.mjs</a>, <a href="WMeshTecplot.mjs.html#line384">line 384</a>
     </li></ul></dd>
     
 
@@ -387,14 +387,14 @@
     <dt class="tag-description">Description:</dt>
     <dd class="tag-description"><ul class="dummy"><li><p>由來源Tecplot的lay套用內建範本，另存為展示用lay</p>
 <p>視角設定(三軸範圍、旋轉原點、視角位置、角度、視距)由來源lay經parseViewData內部解析後，替換範本內對應佔位符；當type為'slice'時，另由parseSliceData就地移植切片起訖點座標與中間切片數，來源lay缺少者沿用範本預設，來源lay有值而範本沒有對應處者不會寫入輸出，兩者皆於console.log提醒是哪些設定(訊息不含來源lay之路徑)。三種類型之輸出皆保留範本之縮排、空行與換行(CRLF)，只替換佔位符與切片數值。</p>
-<p>四個參數皆先檢測才讀寫，無效即throw Error，不建立任何檔案、不動既有輸出檔，錯誤訊息只帶參數名與種類，不回顯輸入值，如'invalid fpInLay: must be a non-empty string'、'invalid fpInLay: must be an existing file'、&quot;invalid type: must be one of 'mesh', 'hole', 'slice'&quot;。來源lay之視角設定缺少或非有效數字亦throw Error，如'invalid PSIANGLE: must be a valid number'</p>
+<p>四個參數皆先檢測才讀寫，無效即throw Error，不建立任何檔案、不動既有輸出檔，錯誤訊息只帶參數名與種類，不回顯輸入值，如'invalid fpInLay: must be a non-empty string'、'invalid fpInLay: must be an existing file'、&quot;invalid type: must be one of 'mesh', 'hole', 'slice'&quot;。fpOutLay之上層資料夾是否存在亦先於讀取來源lay檢測，不存在者為'invalid fpOutLay: must be in an existing folder'，其code為'ENOENT'(上層為檔案者為'ENOTDIR')。來源lay之視角設定缺少或非有效數字亦throw Error，如'invalid PSIANGLE: must be a valid number'；當type為'slice'時，來源lay所給之切片座標須為有效數字、中間切片數須為整數，否則throw Error，如'invalid SLICE1_START_X: must be a valid number'、'invalid SLICE1_NUMINTER: must be an integer'</p>
 <p>輸出檔為整檔取代：先寫入同資料夾之暫存檔，完整寫完才取代，寫入失敗時throw Error而既有輸出檔不變、不留暫存檔；fpOutLay可與fpInLay為同一檔(先讀完才寫)。fpOutLay為指向檔案之連結時，寫入其所指之檔而連結保留</p></li></ul></dd>
     
 
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="convertLay.mjs.html">convertLay.mjs</a>, <a href="convertLay.mjs.html#line83">line 83</a>
+        <a href="convertLay.mjs.html">convertLay.mjs</a>, <a href="convertLay.mjs.html#line94">line 94</a>
     </li></ul></dd>
     
 
@@ -606,7 +606,7 @@
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="parseSliceData.mjs.html">parseSliceData.mjs</a>, <a href="parseSliceData.mjs.html#line19">line 19</a>
+        <a href="parseSliceData.mjs.html">parseSliceData.mjs</a>, <a href="parseSliceData.mjs.html#line21">line 21</a>
     </li></ul></dd>
     
 
@@ -769,16 +769,16 @@
 (1)fpLay與fpOut須為非空且非純空白字串、不含NUL，訊息如'invalid fpLay: must be a non-empty string'
 (2)fpOut不得為既存資料夾或以'/'、''結尾，訊息'invalid fpOut: must be a file path'；Windows上其路徑之任一段名稱不得以點或半形空白結尾，亦不得為不帶副檔名之保留名(如nul、con；nul.png可用)，訊息'invalid fpOut: must not contain a name that is reserved on Windows or ends with a dot or space'
 (3)fpLay之檔案須存在，訊息'invalid fpLay: must be an existing file'；fpOut與fpLay不得為同一檔(含大小寫不同、經目錄連結者)，訊息'invalid fpOut: must not be the same file as fpLay'
-(4)opt.fpExe決定執行哪支程式，給了而無效者不退回預設，訊息如'invalid opt.fpExe: must be a non-empty string'，檔案不存在為'invalid opt.fpExe: must be an existing file'；opt給了而非一般物件為'invalid opt: must be a readable object'；其餘選項無效時取預設(opt.debug為true時提示)
+(4)opt.fpExe決定執行哪支程式，給了而無效者不退回預設，訊息如'invalid opt.fpExe: must be a non-empty string'，檔案不存在為'invalid opt.fpExe: must be an existing file'(指向執行檔之連結可用)；未給而預設位置沒有執行檔為'no Tecplot executable at the default location: give its location in opt.fpExe'；opt給了而非一般物件為'invalid opt: must be a readable object'；其餘選項無效時取預設(opt.debug為true時提示)
 (5)工作目錄(cwd)之絕對路徑寫入巨集，不可含單引號與控制字元，訊息'invalid working directory: must not contain a single quote or control characters'</p>
 <p>給了opt.timeoutMs而Tecplot未於期限內結束時，結束所起之程式連同其子行程、清除暫存檔後throw Error('Tecplot did not finish within opt.timeoutMs')，其code為'ETIMEDOUT'，既有fpOut不動；未給時不限時間(Tecplot停住時，如等候授權，本函數亦一直等待)。</p>
-<p>內部於cwd產生暫存巨集與暫存png(檔名含時間戳與隨機碼，同時呼叫不相撞)，透過Tecplot批次模式產圖後移至fpOut，成敗皆清除cwd之暫存檔。移至fpOut分三步(可跨磁碟)：①複製到fpOut同資料夾之暫存複本(<code>_tecplot_out_*.png</code>，上層資料夾不存在時建立)；②fpOut已存在(檔案)則刪除(覆寫)；③同資料夾內將暫存複本改名為fpOut。①失敗或②失敗(例如舊檔被其他程式鎖住)時throw，舊fpOut不動、暫存複本清除；③失敗(例如fpOut於執行期間被換成資料夾)時throw，若舊檔已於②刪除則保留暫存複本(新圖)並於訊息寫明其路徑；以上訊息皆以<code>can not move exported png to fpOut[</code>開頭，暫存複本無法清除時於訊息末寫明其路徑與原因。Tecplot未產出png時throw，訊息以<code>can not export fpOut[</code>開頭，若本次執行有寫入cwd之batch.log，則於其後附<code>, batch.log: </code>與該檔以Err開頭之行(以<code>|</code>串接)。Tecplot啟動失敗或離開碼非0時，原樣reject execProcess回傳之字串。</p></li></ul></dd>
+<p>內部於cwd產生暫存巨集與暫存png(檔名含行程編號與隨機碼，同時呼叫不相撞)，透過Tecplot批次模式產圖後移至fpOut，成敗皆清除cwd之暫存檔。移至fpOut分三步(可跨磁碟)：①複製到fpOut同資料夾之暫存複本(<code>_tecplot_out_*.png</code>，上層資料夾不存在時建立)；②fpOut已存在(檔案)則刪除(覆寫)；③同資料夾內將暫存複本改名為fpOut。①失敗或②失敗(例如舊檔被其他程式鎖住)時throw，舊fpOut不動、暫存複本清除；③失敗(例如fpOut於執行期間被換成資料夾)時throw，若舊檔已於②刪除則保留暫存複本(新圖)並於訊息寫明其路徑；以上訊息皆以<code>can not move exported png to fpOut[</code>開頭，暫存複本無法清除時於訊息末寫明其路徑與原因。Tecplot未產出png時throw，訊息以<code>can not export fpOut[</code>開頭，若本次執行有寫入cwd之batch.log，則於其後附<code>, batch.log: </code>與該檔以Err開頭之行(以<code>|</code>串接)。Tecplot啟動失敗或離開碼非0時，原樣reject execProcess回傳之字串。</p></li></ul></dd>
     
 
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="execExportPng.mjs.html">execExportPng.mjs</a>, <a href="execExportPng.mjs.html#line211">line 211</a>
+        <a href="execExportPng.mjs.html">execExportPng.mjs</a>, <a href="execExportPng.mjs.html#line213">line 213</a>
     </li></ul></dd>
     
 
@@ -1067,7 +1067,7 @@
                 </td>
             
 
-            <td class="description last"><p>輸入Tecplot執行檔位置字串，須為既存檔案，給了而無效即throw，預設'C:\Program Files\Tecplot\Tec360 2013R1\bin\tec360.exe'</p></td>
+            <td class="description last"><p>輸入Tecplot執行檔位置字串，須為既存檔案，給了而無效、或未給而預設位置沒有執行檔即throw，預設'C:\Program Files\Tecplot\Tec360 2013R1\bin\tec360.exe'</p></td>
         </tr>
 
     
@@ -1298,13 +1298,13 @@
     
     <dt class="tag-description">Description:</dt>
     <dd class="tag-description"><ul class="dummy"><li><p>解析Tecplot的lay，提取slice切片起訖點座標與中間切片數</p>
-<p>容錯設計：僅回傳實際解析到的鍵，來源lay未設定者不納入(與parseViewData之嚴格throw不同)。</p></li></ul></dd>
+<p>容錯設計：僅回傳實際解析到的鍵，來源lay未設定者不納入(與parseViewData之嚴格throw不同)。解析到而值無效者則throw Error，訊息只帶設定名稱而不回顯其值：座標須為有效數字(判定同parseViewData)，如'invalid SLICE2_START_X: must be a valid number'；中間切片數須為整數，如'invalid SLICE2_NUMINTER: must be an integer'</p></li></ul></dd>
     
 
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="parseSliceData.mjs.html">parseSliceData.mjs</a>, <a href="parseSliceData.mjs.html#line88">line 88</a>
+        <a href="parseSliceData.mjs.html">parseSliceData.mjs</a>, <a href="parseSliceData.mjs.html#line90">line 90</a>
     </li></ul></dd>
     
 
@@ -1633,7 +1633,7 @@
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="WMeshTecplot.mjs.html">WMeshTecplot.mjs</a>, <a href="WMeshTecplot.mjs.html#line46">line 46</a>
+        <a href="WMeshTecplot.mjs.html">WMeshTecplot.mjs</a>, <a href="WMeshTecplot.mjs.html#line49">line 49</a>
     </li></ul></dd>
     
 
@@ -1878,14 +1878,15 @@
 (6)各node之mat、type缺漏(undefined)時寫入0，有給則須為有效數字(數字字串轉為數字再寫出)，訊息'invalid mnes[i].nodes[j].mat: must be a valid number'
 (7)各ele之nodes須為8個節點編號之一般陣列(缺漏、個數不符、型別化陣列如Int32Array皆無效)，各節點編號須為1至該mne之節點數之整數(整數字串亦可)，訊息'invalid mnes[i].eles[j].nodes: must be an array of 8 node numbers'、'invalid mnes[i].eles[j].nodes[k]: must be a node number (an integer from 1 to the number of nodes)'</p>
 <p>輸入多個物件時，各物件依序寫成同一檔案內之各個ZONE。</p>
-<p>整檔取代：先寫入同資料夾之暫存檔(檔名以輸出檔名起首〔過長者截短，含暫存檔名不接受之字元者不帶此前綴〕，副檔名為.tmp)，完整寫完並關閉後才以rename取代輸出檔，寫入失敗(含寫入階段之同步例外)或取代失敗則結束串流並刪除暫存檔，輸出檔維持原狀(原有內容或不存在)，不截斷既有檔、不留半份檔案，且寫入串流必結束；故fpOut為連結(符號連結、junction)時無法取代，會reject</p>
+<p>整檔取代：先寫入同資料夾之暫存檔(檔名以輸出檔名起首〔過長者截短，含暫存檔名不接受之字元者不帶此前綴〕，副檔名為.tmp)，完整寫完並關閉後才以rename取代輸出檔，寫入失敗(含寫入階段之同步例外)或取代失敗則結束串流並刪除暫存檔，輸出檔維持原狀(原有內容或不存在)，不截斷既有檔、不留半份檔案，且寫入串流必結束；fpOut為連結(符號連結、junction)時無法取代，於全部檢測之後、開暫存檔之前即reject</p>
+<p>寫出之內容為呼叫當下之資料：數值於第一次等候寫出之前即已複製，呼叫後再改動mnes之內容不影響輸出檔。輸出文字每滿約1MB寫入一次，前面之內容寫出後才續，故等待寫出之文字不隨輸出檔之大小增加</p>
 <p>寫入(I/O)失敗時reject帶code之Error(wsemi之fs系函數所回報，如code為'ENOENT'、'EPERM'；fpOut為連結者code為'EINVAL')，訊息不帶輸入值；檢測失敗時reject Error；輸入資料之存取器(getter)於寫入階段拋錯者，以其所拋之值原樣reject(不論何值，含null與undefined)</p></li></ul></dd>
     
 
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="WMeshTecplot.mjs.html">WMeshTecplot.mjs</a>, <a href="WMeshTecplot.mjs.html#line154">line 154</a>
+        <a href="WMeshTecplot.mjs.html">WMeshTecplot.mjs</a>, <a href="WMeshTecplot.mjs.html#line222">line 222</a>
     </li></ul></dd>
     
 
@@ -2142,7 +2143,7 @@
 <br class="clear">
 
 <footer>
-    Documentation generated by <a href="https://github.com/jsdoc3/jsdoc">JSDoc 4.0.5</a> on Wed Dec 30 2026 05:02:35 GMT+0800 (台北標準時間) using the <a href="https://github.com/clenemt/docdash">docdash</a> theme.
+    Documentation generated by <a href="https://github.com/jsdoc3/jsdoc">JSDoc 4.0.5</a> on Thu Dec 31 2026 15:58:41 GMT+0800 (台北標準時間) using the <a href="https://github.com/clenemt/docdash">docdash</a> theme.
 </footer>
 
 <script>prettyPrint();</script>

@@ -4,7 +4,6 @@ import get from 'lodash-es/get.js'
 import trim from 'lodash-es/trim.js'
 import isestr from 'wsemi/src/isestr.mjs'
 import sep from 'wsemi/src/sep.mjs'
-import now2strp from 'wsemi/src/now2strp.mjs'
 import execProcess from 'wsemi/src/execProcess.mjs'
 import fsIsFile from 'wsemi/src/fsIsFile.mjs'
 import fsIsFolder from 'wsemi/src/fsIsFolder.mjs'
@@ -15,13 +14,16 @@ import fsDeleteFile from 'wsemi/src/fsDeleteFile.mjs'
 import fsDeleteFileSafe from 'wsemi/src/fsDeleteFileSafe.mjs'
 import getErrorMessage from 'wsemi/src/getErrorMessage.mjs'
 import getOptReader from 'wsemi/src/getOptReader.mjs'
-import genID from 'wsemi/src/genID.mjs'
+import genTmpFilePath from 'wsemi/src/genTmpFilePath.mjs'
 import chkPath from 'wsemi/src/chkPath.mjs'
 import chkFpIn from './_chkFpIn.mjs'
 
 
 //FP_EXE, opt.fpExe之預設值
 let FP_EXE = `C:\\Program Files\\Tecplot\\Tec360 2013R1\\bin\\tec360.exe`
+
+//MSG_NO_EXE, 未給opt.fpExe而預設位置沒有執行檔之訊息(呼叫端未給值, 不報為opt.fpExe無效)
+let MSG_NO_EXE = 'no Tecplot executable at the default location: give its location in opt.fpExe'
 
 //RE_BAD_CWD, 工作目錄之絕對路徑不得含之字元: 單引號與控制字元
 let RE_BAD_CWD = /[\x00-\x1f\x7f']/ // eslint-disable-line no-control-regex
@@ -141,11 +143,11 @@ let rmCopy = (fpCopy) => {
 //  1.複製至fpOutAbs同資料夾之暫存複本fpCopy(上層資料夾不存在時由fsCopyFile建立); 失敗則舊fpOutAbs不動
 //  2.fpOutAbs已存在(檔案)則刪除(覆寫); 失敗則清除fpCopy, 舊fpOutAbs不動
 //  3.同資料夾內將fpCopy改名為fpOutAbs; 失敗時若舊檔已於步驟2刪除, 則保留fpCopy(新圖)並將其路徑寫入錯誤訊息, 否則清除fpCopy
-let moveToOut = (fpTempPng, fpOut, fpOutAbs, id) => {
+let moveToOut = (fpTempPng, fpOut, fpOutAbs) => {
     let pre = `can not move exported png to fpOut[${fpOut}]`
 
     //fpCopy, 與cwd下之暫存png(_tecplot_pic_)不同名, 使fpOut位於cwd時兩者不相撞
-    let fpCopy = path.join(path.dirname(fpOutAbs), `_tecplot_out_${id}.png`)
+    let fpCopy = genTmpFilePath('png', { fd: path.dirname(fpOutAbs), prefix: '_tecplot_out_' })
 
     //1.
     let rc = fsCopyFile(fpTempPng, fpCopy)
@@ -186,18 +188,18 @@ let moveToOut = (fpTempPng, fpOut, fpOutAbs, id) => {
  * (1)fpLay與fpOut須為非空且非純空白字串、不含NUL，訊息如'invalid fpLay: must be a non-empty string'
  * (2)fpOut不得為既存資料夾或以'/'、'\'結尾，訊息'invalid fpOut: must be a file path'；Windows上其路徑之任一段名稱不得以點或半形空白結尾，亦不得為不帶副檔名之保留名(如nul、con；nul.png可用)，訊息'invalid fpOut: must not contain a name that is reserved on Windows or ends with a dot or space'
  * (3)fpLay之檔案須存在，訊息'invalid fpLay: must be an existing file'；fpOut與fpLay不得為同一檔(含大小寫不同、經目錄連結者)，訊息'invalid fpOut: must not be the same file as fpLay'
- * (4)opt.fpExe決定執行哪支程式，給了而無效者不退回預設，訊息如'invalid opt.fpExe: must be a non-empty string'，檔案不存在為'invalid opt.fpExe: must be an existing file'；opt給了而非一般物件為'invalid opt: must be a readable object'；其餘選項無效時取預設(opt.debug為true時提示)
+ * (4)opt.fpExe決定執行哪支程式，給了而無效者不退回預設，訊息如'invalid opt.fpExe: must be a non-empty string'，檔案不存在為'invalid opt.fpExe: must be an existing file'(指向執行檔之連結可用)；未給而預設位置沒有執行檔為'no Tecplot executable at the default location: give its location in opt.fpExe'；opt給了而非一般物件為'invalid opt: must be a readable object'；其餘選項無效時取預設(opt.debug為true時提示)
  * (5)工作目錄(cwd)之絕對路徑寫入巨集，不可含單引號與控制字元，訊息'invalid working directory: must not contain a single quote or control characters'
  *
  * 給了opt.timeoutMs而Tecplot未於期限內結束時，結束所起之程式連同其子行程、清除暫存檔後throw Error('Tecplot did not finish within opt.timeoutMs')，其code為'ETIMEDOUT'，既有fpOut不動；未給時不限時間(Tecplot停住時，如等候授權，本函數亦一直等待)。
  *
- * 內部於cwd產生暫存巨集與暫存png(檔名含時間戳與隨機碼，同時呼叫不相撞)，透過Tecplot批次模式產圖後移至fpOut，成敗皆清除cwd之暫存檔。移至fpOut分三步(可跨磁碟)：①複製到fpOut同資料夾之暫存複本(`_tecplot_out_*.png`，上層資料夾不存在時建立)；②fpOut已存在(檔案)則刪除(覆寫)；③同資料夾內將暫存複本改名為fpOut。①失敗或②失敗(例如舊檔被其他程式鎖住)時throw，舊fpOut不動、暫存複本清除；③失敗(例如fpOut於執行期間被換成資料夾)時throw，若舊檔已於②刪除則保留暫存複本(新圖)並於訊息寫明其路徑；以上訊息皆以`can not move exported png to fpOut[`開頭，暫存複本無法清除時於訊息末寫明其路徑與原因。Tecplot未產出png時throw，訊息以`can not export fpOut[`開頭，若本次執行有寫入cwd之batch.log，則於其後附`, batch.log: `與該檔以Err開頭之行(以` | `串接)。Tecplot啟動失敗或離開碼非0時，原樣reject execProcess回傳之字串。
+ * 內部於cwd產生暫存巨集與暫存png(檔名含行程編號與隨機碼，同時呼叫不相撞)，透過Tecplot批次模式產圖後移至fpOut，成敗皆清除cwd之暫存檔。移至fpOut分三步(可跨磁碟)：①複製到fpOut同資料夾之暫存複本(`_tecplot_out_*.png`，上層資料夾不存在時建立)；②fpOut已存在(檔案)則刪除(覆寫)；③同資料夾內將暫存複本改名為fpOut。①失敗或②失敗(例如舊檔被其他程式鎖住)時throw，舊fpOut不動、暫存複本清除；③失敗(例如fpOut於執行期間被換成資料夾)時throw，若舊檔已於②刪除則保留暫存複本(新圖)並於訊息寫明其路徑；以上訊息皆以`can not move exported png to fpOut[`開頭，暫存複本無法清除時於訊息末寫明其路徑與原因。Tecplot未產出png時throw，訊息以`can not export fpOut[`開頭，若本次執行有寫入cwd之batch.log，則於其後附`, batch.log: `與該檔以Err開頭之行(以` | `串接)。Tecplot啟動失敗或離開碼非0時，原樣reject execProcess回傳之字串。
  *
  * @param {String} fpLay 輸入Tecplot的lay檔案位置字串
  * @param {String} fpOut 輸入另存png圖檔之檔案位置字串，已存在時覆寫
  * @param {Object} [opt={}] 輸入設定物件，預設{}
  * @param {String} [opt.head='#!MC 1400'] 輸入巨集開頭字串，須為非空字串，無效視為未給，預設'#!MC 1400'
- * @param {String} [opt.fpExe='C:\\Program Files\\Tecplot\\Tec360 2013R1\\bin\\tec360.exe'] 輸入Tecplot執行檔位置字串，須為既存檔案，給了而無效即throw，預設'C:\\Program Files\\Tecplot\\Tec360 2013R1\\bin\\tec360.exe'
+ * @param {String} [opt.fpExe='C:\\Program Files\\Tecplot\\Tec360 2013R1\\bin\\tec360.exe'] 輸入Tecplot執行檔位置字串，須為既存檔案，給了而無效、或未給而預設位置沒有執行檔即throw，預設'C:\\Program Files\\Tecplot\\Tec360 2013R1\\bin\\tec360.exe'
  * @param {Number} [opt.widthPic=1000] 輸入輸出圖片寬度正整數(數字字串亦可)，無效視為未給，預設1000
  * @param {Number} [opt.timeoutMs=null] 輸入等候Tecplot結束之毫秒數正整數(數字字串亦可)，1至2147483647，無效視為未給，預設null代表不限時間
  * @param {Boolean} [opt.debug=false] 輸入是否於上列視為未給之選項為無效值、或opt含未宣告之鍵時輸出提示布林值，須恰為true才生效，同一鍵每個行程只提示一次，預設false
@@ -230,8 +232,8 @@ let execExportPng = async(fpLay, fpOut, opt = {}) => {
 
     //fpExe, 決定執行哪支程式, 給了而無效者拒絕, 不退回預設
     let fpExe = rd.strictPath('fpExe', FP_EXE, { nonBlank: true })
-    if (!fsIsFile(fpExe)) {
-        throw new Error(`invalid opt.fpExe: must be an existing file`)
+    if (!fsIsFile(fpExe, { followLink: true })) { //連結依其所指之檔判定(同其他輸入檔)
+        throw new Error(rd.status('fpExe') === 'absent' ? MSG_NO_EXE : `invalid opt.fpExe: must be an existing file`)
     }
 
     //widthPic
@@ -246,14 +248,11 @@ let execExportPng = async(fpLay, fpOut, opt = {}) => {
         throw new Error(`invalid working directory: must not contain a single quote or control characters`)
     }
 
-    //id, 秒級時間戳加隨機碼, 使同一行程與跨行程(同cwd)同時呼叫時暫存巨集、暫存png與同資料夾暫存複本之名皆唯一
-    let id = `${now2strp()}_${genID(8)}`
-
-    //fpTempPng
-    let fpTempPng = path.join(fdWork, `_tecplot_pic_${id}.png`)
+    //fpTempPng, 檔名含行程編號與隨機碼(genTmpFilePath), 使同一行程與跨行程(同cwd)同時呼叫時暫存png、暫存巨集與同資料夾暫存複本之名皆唯一
+    let fpTempPng = genTmpFilePath('png', { fd: fdWork, prefix: '_tecplot_pic_' })
 
     //fpTempMcr
-    let fpTempMcr = path.join(fdWork, `_tecplot_export_${id}.mcr`)
+    let fpTempMcr = genTmpFilePath('mcr', { fd: fdWork, prefix: '_tecplot_export_' })
 
     //t
     let t = `
@@ -290,7 +289,7 @@ $!EXPORT
 
         //moveToOut
         if (b) {
-            errMove = moveToOut(fpTempPng, fpOut, fpOutAbs, id)
+            errMove = moveToOut(fpTempPng, fpOut, fpOutAbs)
         }
 
     }

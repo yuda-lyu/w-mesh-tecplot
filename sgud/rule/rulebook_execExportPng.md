@@ -9,7 +9,7 @@
 ### R-EXPNG-01 fpOut 為檔案時覆寫,移檔分三步、結果必檢查(主控裁定,2026-11-15)
 
 - 規則:產出之 png(位於 cwd)移至 fpOut 時,因 wsemi `fsRenameFile` 以 `fs.renameSync` 改名(Windows 跨磁碟必失敗)且目的檔已存在時回 error 不改名,分三步,每步回傳之 `error` 皆須檢查:
-  1. 以 wsemi `fsCopyFile` 複製到 fpOut 同資料夾之暫存複本 `_tecplot_out_<id>.png`(上層資料夾不存在時由 `fsCopyFile` 建立,維持「上層資料夾自動建立」);失敗即 throw、清除可能之殘檔,舊 fpOut 不動。
+  1. 以 wsemi `fsCopyFile` 複製到 fpOut 同資料夾之暫存複本 `_tecplot_out_*.png`(名稱見 R-EXPNG-07;上層資料夾不存在時由 `fsCopyFile` 建立,維持「上層資料夾自動建立」);失敗即 throw、清除可能之殘檔,舊 fpOut 不動。
   2. fpOut 為檔案則 `fsDeleteFile`(覆寫);失敗即 throw、清除暫存複本,舊 fpOut 不動。
   3. 同資料夾內 `fsRenameFile` 暫存複本 → fpOut;失敗即 throw:**舊檔已於步驟 2 刪除者保留暫存複本(新圖)並把其路徑寫入訊息(`the exported png is kept at [<路徑>]`,置於訊息末)**;舊檔未被刪者(fpOut 不存在、為資料夾等)清除暫存複本。
   步驟 2 之「fpOut 是否為檔案」以 `isFileSafe` 判斷:判斷所用之狀態查詢拋錯(例如他行程於前後兩次查詢之間移走檔案、或 `lstat` 回報不存在以外之錯誤而 `stat` 可取得)時視為非檔案,不外拋(否則錯誤無前綴且暫存複本殘留)。wsemi `fsIsFile` 之內部實作隨版本而異(1.9.85 先 `stat` 再 `lstat`;1.9.86 起依 R-FS-ENTRY-01 只以 `lstat` 判定,ENOENT 回 false 不拋),**本規則之保證不依賴它用哪種查詢、查幾次**:他行程於步驟 2 之判斷前後移走或換掉 fpOut,結果必為新圖就位,或以搬移前綴 throw 且暫存複本不殘留(舊檔已於步驟 2 刪除而步驟 3 失敗者,依上列保留暫存複本),不得外洩無前綴之原始錯誤。暫存複本應清除而清除失敗(`rmCopy` 取得 `fsDeleteFile` 之 error)時,於訊息末寫明 `; the temporary copy [<路徑>] could not be removed: <原因>`。各步與清除之 `<原因>` 一律以 wsemi `getErrorMessage(error)` 取文字(wsemi 以字串或 Error 回報),不直接相接(會多出 `Error: `);盤點:`rg -n "\.error\}" src/execExportPng.mjs` 須 0 筆,`rg -c "getErrorMessage\(" src/execExportPng.mjs` 為 5 處。
@@ -59,19 +59,19 @@
 
 ### R-EXPNG-07 暫存名唯一(主控裁定,2026-11-15)
 
-- 規則:暫存巨集 `_tecplot_export_<id>.mcr`、cwd 暫存 png `_tecplot_pic_<id>.png`、同資料夾暫存複本 `_tecplot_out_<id>.png` 之 `<id>` 為 `now2strp()`(秒級時間戳)加 `_` 與 wsemi `genID(8)`(62 字元集 8 碼,同一秒內碰撞機率約 1/62^8)。同一行程與跨行程(同 cwd)同時呼叫皆不相撞。`batch.log` 於並發時仍共用,「本次是否寫入」之啟發式(R-EXPNG-04)維持,README 已註明。
-- 盤點:`rg -n "now2strp\(\)|genID\(" src/execExportPng.mjs`;站點全集:1 處(`id`),已套 1/1;`rg -n "_tecplot_(pic|export|out)_" src/execExportPng.mjs` 之 3 處皆以 `${id}` 組成。
-- 狀態:已套。跨行程以隨機碼保證(與行程無關),未另起行程測;同一行程並發以測試證明。
-- 殘餘:唯一性為機率保證(隨機碼為 `Math.random`、無排他建立與撞名重試;Windows 檔名大小寫不敏感時同秒兩次碰撞率約 6×10⁻¹³);`fpOut` 恰等於本次暫存路徑(須預測隨機碼)不處理。
-- 測試:「同一cwd同時執行多個execExportPng(同資料夾不同fpOut、不同寬)時,各自產出正確寬度且互不覆蓋」——替身以 `FAKE_TEC_BARRIER`(登記數達 3 才讀巨集、寫 png)使 3 個呼叫確定重疊,並以 `mock.timers`(`node:test`)凍結 `Date` 使秒級時間戳必相同,不靠時序;修前 5/5 紅、修後 10/10 綠。
+- 規則(晚於 1.0.108):三個暫存檔名一律由 wsemi `genTmpFilePath(副檔名, { fd, prefix })` 產生,不自組:cwd 之暫存 png(前綴 `_tecplot_pic_`)、cwd 之暫存巨集(`_tecplot_export_`)、`fpOut` 同資料夾之暫存複本(`_tecplot_out_`),檔名為 `<前綴><行程編號>.<8 碼英數>.<副檔名>`;三者各自取名、互不相同。同一行程與跨行程(同 cwd)同時呼叫皆不相撞。`batch.log` 於並發時仍共用,「本次是否寫入」之啟發式(R-EXPNG-04)維持,README 已註明。
+- 盤點:`rg -n "genTmpFilePath\(" src/execExportPng.mjs` 應 3 處,前綴各異,已套 3/3;`rg -n "now2strp|genID" src` 應 0 處。
+- 狀態:已套。跨行程以行程編號與隨機碼保證,未另起行程測;同一行程並發以測試證明。
+- 殘餘:唯一性為機率保證(無排他建立與撞名重試);`fpOut` 恰等於本次暫存路徑(須預測隨機碼)不處理;檔名於副檔名之前含點,真正之 Tecplot 是否接受未驗(巨集內以單引號括住完整路徑)。
+- 測試:「三個暫存檔之名稱…」(前綴、行程編號與隨機碼、互不相同、所在資料夾、成功後皆已清除);「同一cwd同時執行多個execExportPng(同資料夾不同fpOut、不同寬)時,各自產出正確寬度且互不覆蓋」——替身以 `FAKE_TEC_BARRIER`(登記數達 3 才讀巨集、寫 png)使 3 個呼叫確定重疊,並以 `mock.timers`(`node:test`)凍結 `Date` 使秒級時間戳必相同,不靠時序;修前 5/5 紅、修後 10/10 綠。
 
 ### R-EXPNG-08 全部輸入於建立暫存檔與執行 Tecplot 之前檢測(晚於 1.0.107)
 
 - 規則:依序檢測 ①`fpLay`、`fpOut` 之格式(`chkPath` 之 `nonBlank`)②`fpOut` 須指向檔案(既存資料夾、以 `/` 或 `\` 結尾者 `invalid fpOut: must be a file path`)③`fpOut` 之 Windows 名稱(R-WT-09)④`fpLay` 之檔案存在(R-LAY-03)⑤兩者不得為同一檔(R-EXPNG-09)⑥`opt` ⑦工作目錄(R-EXPNG-09);任一無效即 throw,不產生任何檔案、不動既有檔,訊息只帶參數名與種類。
-- `opt` 以 wsemi `getOptReader` 讀取(dspec K2、K3):`head`(非空字串)、`widthPic`(至少 1 之整數)、`timeoutMs` 給了而無效者取預設,`opt.debug` 為 `true` 時提示(不含輸入值);未宣告之鍵同此。**`fpExe` 為例外,採嚴格**:它決定執行哪支程式,給了而無效者 throw(`invalid opt.fpExe: must be …`、檔案不存在為 `must be an existing file`),不退回預設而執行別支程式。
+- `opt` 以 wsemi `getOptReader` 讀取(dspec K2、K3):`head`(非空字串)、`widthPic`(至少 1 之整數)、`timeoutMs` 給了而無效者取預設,`opt.debug` 為 `true` 時提示(不含輸入值);未宣告之鍵同此。**`fpExe` 為例外,採嚴格**:它決定執行哪支程式,給了而無效者 throw(`invalid opt.fpExe: must be …`、檔案不存在為 `must be an existing file`),不退回預設而執行別支程式。檔案是否存在依連結所指判定(`fsIsFile` 之 `followLink: true`,同 `_chkFpIn.mjs`;晚於 1.0.108)。未給(`rd.status('fpExe')` 為 `absent`,含 `undefined`、`null`)而預設位置沒有執行檔者,訊息為 `no Tecplot executable at the default location: give its location in opt.fpExe`(晚於 1.0.108):呼叫端未給值,不報為 `opt.fpExe` 無效。
 - 盤點:`rg -n "= rd\(|= rd\.|getOptReader\(" src/execExportPng.mjs` 應 5 處(讀取器 1、四鍵各 1),`rg -n "opt\.[a-zA-Z]+|get\(opt" src/execExportPng.mjs` 於註解與訊息以外 0 處;`rg -n "known:" src/execExportPng.mjs` 之四鍵與讀取之四鍵相同。
 - 狀態:已套。
-- 測試:「fpLay或fpOut非有效路徑字串時…」「fpOut為既有資料夾、或以分隔符結尾時…」「opt.fpExe決定執行哪支程式…」「opt.widthPic…」「巨集之內容…」「opt.debug為true時…」。
+- 測試:「fpLay或fpOut非有效路徑字串時…」「fpOut為既有資料夾、或以分隔符結尾時…」「opt.fpExe決定執行哪支程式…」(未給、`undefined`、`null` 與明確給預設位置之訊息不同)「opt.fpExe為指向執行檔之連結時照常執行…」(檔案連結須有權限才能建立,以真實目錄連結之狀態代替其 `lstat` 結果)「opt.widthPic…」「巨集之內容…」「opt.debug為true時…」。
 
 ### R-EXPNG-09 不得以輸出取代來源 lay;工作目錄須能寫入巨集(晚於 1.0.107)
 
