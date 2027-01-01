@@ -187,7 +187,7 @@ let nextTurn = () => new Promise((resolve) => setImmediate(resolve))
  *
  * 全部檢測(含輸出檔案路徑與各mne之name、nodes、eles內容)先於開檔，無效即throw Error(reject)，不建立任何檔案、不動既有輸出檔，錯誤訊息只帶參數名、索引與種類，不回顯輸入值；檢測順序為(1)mnes形狀、(2)fpOut、(3)起各mne依序，故fpOut與mne皆無效時回fpOut之訊息；各mne之name、nodes、eles只讀取一次，寫出用的即為檢測過之值：
  * (1)mnes須為非空物件或非空陣列，訊息'invalid mnes: must be a non-empty object or array'
- * (2)fpOut須為非空且非純空白字串、不含NUL，不得為既存資料夾或以'/'、'\'結尾，訊息'invalid fpOut: must be a non-empty string'、'invalid fpOut: must be a non-blank string'、'invalid fpOut: must not contain a NUL character'、'invalid fpOut: must be a file path'；Windows上路徑之任一段名稱不得以點或半形空白結尾，亦不得為不帶副檔名之保留名(如nul、con；nul.txt可用)，訊息'invalid fpOut: must not contain a name that is reserved on Windows or ends with a dot or space'
+ * (2)fpOut須為非空且非純空白字串、不含NUL，不得為既存資料夾或以'/'、'\'結尾，訊息'invalid fpOut: must be a non-empty string'、'invalid fpOut: must be a non-blank string'、'invalid fpOut: must not contain a NUL character'、'invalid fpOut: must be a file path'；Windows上路徑之任一段名稱不得以點或半形空白結尾，亦不得為不帶副檔名之保留名(如nul、con；nul.txt可用)，訊息'invalid fpOut: must not contain a name that is reserved on Windows or ends with a dot or space'；檔名不得含控制字元或<>:"|?*，訊息'invalid fpOut: must not contain a name with control characters or <>:"|?*'，上層資料夾名亦同，訊息'invalid fpOut: must not contain a parent folder name with control characters or <>:"|?*'。相對路徑依呼叫當時之工作目錄解讀，呼叫後再改變工作目錄不影響
  * (3)各mne之name須為非空字串(訊息'invalid mnes[i].name: must be a non-empty string')，且不得含雙引號、反斜線與控制字元(含換行)，否則會破壞ZONE列，訊息'invalid mnes[i].name: must be a single-line string without double quotes, backslashes or control characters'(Tecplot文字之跳脫規則無法於本機驗證，故拒收而不跳脫)
  * (4)各mne之nodes與eles須為非空陣列，訊息'invalid mnes[i].nodes: must be a non-empty array'、'invalid mnes[i].eles: must be a non-empty array'(convertColumn對空陣列所回之空結果亦拒收，呼叫端須自行略過)
  * (5)各node之x、y、z須為有效數字(數字或十進位數字字串，去頭尾空白後轉為數字再寫出，以雙精度浮點數表示，有效位數超過者寫出最接近之值；缺漏、null、NaN、Infinity、非數字字串、布林、物件等無效，缺漏不以0取代，null不得使欄位消失而錯位)，訊息'invalid mnes[i].nodes[j].x: must be a valid number'
@@ -375,7 +375,7 @@ async function writeTecplot(mnes, fpOut, opt = {}) {
     let r = fsRenameFileSafe(fpTmp, fpAbs, { overwrite: true })
     if (r.error) {
         fsDeleteFileSafe(fpTmp)
-        throw r.error instanceof Error ? r.error : new Error(r.error) //引數無效者(如名稱含冒號、孤立之代理字元)為說明字串
+        throw r.error instanceof Error ? r.error : new Error(r.error) //引數無效者(如名稱含孤立之代理字元)為說明字串
     }
 
 }

@@ -366,6 +366,10 @@ describe('convertLay', function() {
                 for (let name of ['o.lay ', 'o.lay.', 'nul', 'con/o.lay']) {
                     cases.push([`${fd}/${name}`, 'must not contain a name that is reserved on Windows or ends with a dot or space'])
                 }
+                for (let c of ['<', '>', ':', '"', '|', '?', '*', '\t', '\n']) { //規則帳本R-LAY-02: 檔名與上層資料夾名各有其訊息
+                    cases.push([`${fd}/o${c}1.lay`, 'must not contain a name with control characters or <>:"|?*'])
+                    cases.push([`${fd}/s${c}1/o.lay`, 'must not contain a parent folder name with control characters or <>:"|?*'])
+                }
             }
             for (let [v, msg] of cases) {
                 assert.throws(() => convertLay(fpIn, 'abc.dat', 'mesh', v), isErr(`invalid fpOutLay: ${msg}`))
@@ -616,7 +620,7 @@ describe('convertLay', function() {
 
         it('is written as it is, also when it contains the special patterns of String.replace', function() {
             for (let type of ['mesh', 'hole', 'slice']) {
-                for (let fn of ['a$&b.dat', 'a$$b.dat', 'a$`b.dat', '$1.dat', '{PSIANGLE}', '資料 (1).dat', 'sub\\a.dat', 'abc.dat']) { //'abc.dat'為對照
+                for (let fn of ['a$&b.dat', 'a$$b.dat', 'a$`b.dat', '$<a>.dat', '$1.dat', '{PSIANGLE}', '資料 (1).dat', 'sub\\a.dat', 'abc.dat']) { //'abc.dat'為對照
                     let fd = mkd()
                     let fpIn = path.join(fd, 'in.lay')
                     let fpOut = path.join(fd, 'out.lay')

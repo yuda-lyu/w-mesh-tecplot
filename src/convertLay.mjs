@@ -3,6 +3,7 @@ import fs from 'fs'
 import { fileURLToPath } from 'url'
 import each from 'lodash-es/each.js'
 import isestr from 'wsemi/src/isestr.mjs'
+import replace from 'wsemi/src/replace.mjs'
 import split from 'wsemi/src/split.mjs'
 import chkPath from 'wsemi/src/chkPath.mjs'
 import fsIsFolder from 'wsemi/src/fsIsFolder.mjs'
@@ -85,7 +86,7 @@ let chkFdOut = (fpOutLay) => {
  * @param {String} fpInLay 輸入來源Tecplot的lay檔案位置字串，供內部解析視角與切片設定
  * @param {String} fnInDat 輸入資料集名稱字串，替換範本內{fn}佔位符，逐字寫出(含$&、$$等字樣者亦同)，須為非空字串，且不得含單引號、雙引號與控制字元(含換行)，否則拋出錯誤
  * @param {String} type 輸入範本類型字串，可選'mesh'、'hole'、'slice'
- * @param {String} fpOutLay 輸入另存展示用lay之檔案位置字串，已存在時覆寫，其上層資料夾須已存在，不得為既存資料夾或以'/'、'\'結尾；Windows上路徑之任一段名稱不得以點或半形空白結尾，亦不得為不帶副檔名之保留名(如nul、con)
+ * @param {String} fpOutLay 輸入另存展示用lay之檔案位置字串，已存在時覆寫，其上層資料夾須已存在，不得為既存資料夾或以'/'、'\'結尾；Windows上路徑之任一段名稱不得以點或半形空白結尾，亦不得為不帶副檔名之保留名(如nul、con)，亦不得含控制字元或<>:"|?*
  * @example
  *
  * convertLay('./ttt.lay', 'abc', 'mesh', './out_mesh.lay')
@@ -124,7 +125,7 @@ let convertLay = (fpInLay, fnInDat, type, fpOutLay) => {
         fn: fnInDat,
     }
     each(kp, (v, k) => {
-        c = c.replaceAll(`{${k}}`, () => v) //以函數給值, 免值內之$&、$$、$'、$`被當成替換樣式
+        c = replace(c, `{${k}}`, v) //wsemi之replace逐字取代, 值內之$&、$$、$'、$`不被當成替換樣式
     })
 
     //slice型: 由來源lay就地移植切片起訖點座標與中間切片數

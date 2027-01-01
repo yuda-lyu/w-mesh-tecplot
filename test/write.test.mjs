@@ -2,6 +2,7 @@ import assert from 'assert'
 import fs from 'fs'
 import path from 'path'
 import crypto from 'crypto'
+import cp from 'child_process'
 import fsWriteText from 'wsemi/src/fsWriteText.mjs'
 import wmt from '../src/WMeshTecplot.mjs'
 
@@ -614,6 +615,53 @@ describe('write', function() {
             }
         })
 
+        //規則帳本R-WT-05: 名稱含控制字元或<>:"|?*者, 與其他fpOut檢測同在開檔之前拒絕, 檔名與上層資料夾名各有其訊息
+        it('on Windows, a name in the path with a control character or one of <>:"|?*: rejected before any file is opened, no temporary file', async function() {
+            if (process.platform !== 'win32') {
+                this.skip()
+            }
+            let msgName = 'invalid fpOut: must not contain a name with control characters or <>:"|?*'
+            let msgParent = 'invalid fpOut: must not contain a parent folder name with control characters or <>:"|?*'
+            let fd = mkd()
+            fs.writeFileSync(path.join(fd, 'a'), 'OLD CONTENT\n') //'a:b.dat'於Windows指向此檔之替代資料流
+            let bad = mkMne('n')
+            bad.nodes[0].x = null
+            for (let c of ['<', '>', ':', '"', '|', '?', '*', '\t', '\n']) {
+                for (let [name, msg] of [[`a${c}b.dat`, msgName], [`s${c}b/a.dat`, msgParent]]) {
+                    for (let mne of [mkMne('n'), bad]) { //與fpOut之其他檢測相同, 先於各mne
+                        let { err, streams } = await run(mne, `${fd}${path.sep}${name}`)
+                        assert.ok(err !== null, `should reject: ${name}`)
+                        isErr(msg)(err)
+                        assert.strictEqual(streams.length, 0, name)
+                    }
+                }
+            }
+            assert.deepStrictEqual(ls(fd), ['a'])
+            assert.strictEqual(rd(path.join(fd, 'a')), 'OLD CONTENT\n')
+        })
+
+        //規則帳本R-WT-10: 相對路徑依呼叫當時之工作目錄解讀, 呼叫後改變工作目錄不影響寫出之位置
+        it('a relative fpOut refers to the working directory at the time of the call, an absolute one is used as it is', function() {
+            this.timeout(60000)
+            let fpTool = path.resolve('./test/tools/runAfterChdir.mjs')
+            for (let isAbs of [false, true]) {
+                let fd = mkd()
+                let fdA = path.join(fd, 'a')
+                let fdB = path.join(fd, 'b')
+                for (let v of [fdA, fdB]) {
+                    fs.mkdirSync(path.join(v, 'sub'), { recursive: true })
+                    fs.writeFileSync(path.join(v, 'sub', 'o.dat'), `OLD ${path.basename(v)}\n`)
+                }
+                let fpOut = isAbs ? path.join(fdA, 'sub', 'o.dat') : './sub/o.dat'
+                let r = cp.spawnSync(process.execPath, [fpTool, fdA, fdB, 'writeTecplot', JSON.stringify([mkMne('n'), fpOut])], { windowsHide: true, encoding: 'utf8', timeout: 30000 })
+                assert.strictEqual(r.status, 0, r.stderr)
+                assert.deepStrictEqual(JSON.parse(r.stdout), { ok: true })
+                assert.strictEqual(rd(path.join(fdA, 'sub', 'o.dat')), expectSample('n'))
+                assert.strictEqual(rd(path.join(fdB, 'sub', 'o.dat')), 'OLD b\n')
+                assert.deepStrictEqual([ls(fdA), ls(path.join(fdA, 'sub')), ls(fdB), ls(path.join(fdB, 'sub'))], [['sub'], ['o.dat'], ['sub'], ['o.dat']])
+            }
+        })
+
         it('a name is rejected only when the file functions of wsemi reject it (nul.txt and so on are written)', async function() {
             let fd = mkd()
             let fdRef = mkd()
@@ -1014,16 +1062,10 @@ describe('write', function() {
         })
 
         it('a target name that only the file functions of wsemi reject: rejects with an Error, leaves no temporary file', async function() {
-            let cases = [['a\ud800b.dat', 'invalid fpNew: must not contain a lone surrogate']] //孤立之代理字元(各平台)
-            if (process.platform === 'win32') {
-                cases.push(['a:b.dat', 'invalid fpNew: must be a file path']) //冒號
-            }
-            for (let [name, msg] of cases) {
-                let fd = mkd()
-                let r = await wmt.writeTecplot(mkMne('n'), path.join(fd, name)).then(() => ({ err: null }), (err) => ({ err }))
-                isErr(msg)(r.err)
-                assert.deepStrictEqual(ls(fd), [])
-            }
+            let fd = mkd()
+            let r = await wmt.writeTecplot(mkMne('n'), path.join(fd, 'a\ud800b.dat')).then(() => ({ err: null }), (err) => ({ err })) //孤立之代理字元(各平台)
+            isErr('invalid fpNew: must not contain a lone surrogate')(r.err)
+            assert.deepStrictEqual(ls(fd), [])
         })
 
 

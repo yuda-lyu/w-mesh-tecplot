@@ -394,7 +394,7 @@
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="convertLay.mjs.html">convertLay.mjs</a>, <a href="convertLay.mjs.html#line94">line 94</a>
+        <a href="convertLay.mjs.html">convertLay.mjs</a>, <a href="convertLay.mjs.html#line95">line 95</a>
     </li></ul></dd>
     
 
@@ -560,7 +560,7 @@
 
             
 
-            <td class="description last"><p>輸入另存展示用lay之檔案位置字串，已存在時覆寫，其上層資料夾須已存在，不得為既存資料夾或以'/'、''結尾；Windows上路徑之任一段名稱不得以點或半形空白結尾，亦不得為不帶副檔名之保留名(如nul、con)</p></td>
+            <td class="description last"><p>輸入另存展示用lay之檔案位置字串，已存在時覆寫，其上層資料夾須已存在，不得為既存資料夾或以'/'、''結尾；Windows上路徑之任一段名稱不得以點或半形空白結尾，亦不得為不帶副檔名之保留名(如nul、con)，亦不得含控制字元或&lt;&gt;:&quot;|?*</p></td>
         </tr>
 
     
@@ -767,18 +767,19 @@
     <dd class="tag-description"><ul class="dummy"><li><p>呼叫Tecplot執行檔執行巨集(*.mcr)，將lay輸出(export)為png圖檔</p>
 <p>全部檢測先於建立暫存檔與執行Tecplot，無效即throw Error，不產生任何檔案、不動既有檔，錯誤訊息只帶參數名與種類，不回顯輸入值，依序為：
 (1)fpLay與fpOut須為非空且非純空白字串、不含NUL，訊息如'invalid fpLay: must be a non-empty string'
-(2)fpOut不得為既存資料夾或以'/'、''結尾，訊息'invalid fpOut: must be a file path'；Windows上其路徑之任一段名稱不得以點或半形空白結尾，亦不得為不帶副檔名之保留名(如nul、con；nul.png可用)，訊息'invalid fpOut: must not contain a name that is reserved on Windows or ends with a dot or space'
+(2)fpOut不得為既存資料夾或以'/'、''結尾，訊息'invalid fpOut: must be a file path'；Windows上其路徑之任一段名稱不得以點或半形空白結尾，亦不得為不帶副檔名之保留名(如nul、con；nul.png可用)，訊息'invalid fpOut: must not contain a name that is reserved on Windows or ends with a dot or space'；檔名不得含控制字元或&lt;&gt;:&quot;|?<em>，訊息'invalid fpOut: must not contain a name with control characters or &lt;&gt;:&quot;|?</em>'，上層資料夾名亦同，訊息'invalid fpOut: must not contain a parent folder name with control characters or &lt;&gt;:&quot;|?*'
 (3)fpLay之檔案須存在，訊息'invalid fpLay: must be an existing file'；fpOut與fpLay不得為同一檔(含大小寫不同、經目錄連結者)，訊息'invalid fpOut: must not be the same file as fpLay'
 (4)opt.fpExe決定執行哪支程式，給了而無效者不退回預設，訊息如'invalid opt.fpExe: must be a non-empty string'，檔案不存在為'invalid opt.fpExe: must be an existing file'(指向執行檔之連結可用)；未給而預設位置沒有執行檔為'no Tecplot executable at the default location: give its location in opt.fpExe'；opt給了而非一般物件為'invalid opt: must be a readable object'；其餘選項無效時取預設(opt.debug為true時提示)
 (5)工作目錄(cwd)之絕對路徑寫入巨集，不可含單引號與控制字元，訊息'invalid working directory: must not contain a single quote or control characters'</p>
 <p>給了opt.timeoutMs而Tecplot未於期限內結束時，結束所起之程式連同其子行程、清除暫存檔後throw Error('Tecplot did not finish within opt.timeoutMs')，其code為'ETIMEDOUT'，既有fpOut不動；未給時不限時間(Tecplot停住時，如等候授權，本函數亦一直等待)。</p>
-<p>內部於cwd產生暫存巨集與暫存png(檔名含行程編號與隨機碼，同時呼叫不相撞)，透過Tecplot批次模式產圖後移至fpOut，成敗皆清除cwd之暫存檔。移至fpOut分三步(可跨磁碟)：①複製到fpOut同資料夾之暫存複本(<code>_tecplot_out_*.png</code>，上層資料夾不存在時建立)；②fpOut已存在(檔案)則刪除(覆寫)；③同資料夾內將暫存複本改名為fpOut。①失敗或②失敗(例如舊檔被其他程式鎖住)時throw，舊fpOut不動、暫存複本清除；③失敗(例如fpOut於執行期間被換成資料夾)時throw，若舊檔已於②刪除則保留暫存複本(新圖)並於訊息寫明其路徑；以上訊息皆以<code>can not move exported png to fpOut[</code>開頭，暫存複本無法清除時於訊息末寫明其路徑與原因。Tecplot未產出png時throw，訊息以<code>can not export fpOut[</code>開頭，若本次執行有寫入cwd之batch.log，則於其後附<code>, batch.log: </code>與該檔以Err開頭之行(以<code>|</code>串接)。Tecplot啟動失敗或離開碼非0時，原樣reject execProcess回傳之字串。</p></li></ul></dd>
+<p>fpLay、fpOut與opt.fpExe為相對路徑時依呼叫當時之工作目錄解讀，呼叫後再改變工作目錄不影響。</p>
+<p>內部於cwd產生暫存巨集與暫存png(檔名含行程編號與隨機碼，同時呼叫不相撞)，透過Tecplot批次模式產圖後移至fpOut，成敗皆清除cwd之暫存檔。移至fpOut分兩步(可跨磁碟)：①複製到fpOut同資料夾之暫存複本(<code>_tecplot_out_*.png</code>，上層資料夾不存在時建立)；②同資料夾內將暫存複本改名為fpOut，已存在(檔案)則取代。②於檔案被占用時重試數次，舊檔為唯讀、或被其他程式以允許刪除之方式開著者，先移開舊檔、新圖就位後才刪除。任一步失敗(例如舊檔被其他程式鎖住、fpOut於執行期間被換成資料夾)時throw，舊fpOut之內容不變、暫存複本清除；唯移開之舊檔於就位失敗後亦無法移回者，舊檔留在同資料夾之暫存名，其路徑寫入訊息；以上訊息皆以<code>can not move exported png to fpOut[</code>開頭，暫存複本無法清除時於訊息末寫明其路徑與原因。Tecplot未產出png時throw，訊息以<code>can not export fpOut[</code>開頭，若本次執行有寫入cwd之batch.log，則於其後附<code>, batch.log: </code>與該檔以Err開頭之行(以<code>|</code>串接)。Tecplot啟動失敗或離開碼非0時，原樣reject execProcess回傳之字串。</p></li></ul></dd>
     
 
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="execExportPng.mjs.html">execExportPng.mjs</a>, <a href="execExportPng.mjs.html#line213">line 213</a>
+        <a href="execExportPng.mjs.html">execExportPng.mjs</a>, <a href="execExportPng.mjs.html#line193">line 193</a>
     </li></ul></dd>
     
 
@@ -1871,7 +1872,7 @@
     <dd class="tag-description"><ul class="dummy"><li><p>輸出數據至Tecplot檔案</p>
 <p>全部檢測(含輸出檔案路徑與各mne之name、nodes、eles內容)先於開檔，無效即throw Error(reject)，不建立任何檔案、不動既有輸出檔，錯誤訊息只帶參數名、索引與種類，不回顯輸入值；檢測順序為(1)mnes形狀、(2)fpOut、(3)起各mne依序，故fpOut與mne皆無效時回fpOut之訊息；各mne之name、nodes、eles只讀取一次，寫出用的即為檢測過之值：
 (1)mnes須為非空物件或非空陣列，訊息'invalid mnes: must be a non-empty object or array'
-(2)fpOut須為非空且非純空白字串、不含NUL，不得為既存資料夾或以'/'、''結尾，訊息'invalid fpOut: must be a non-empty string'、'invalid fpOut: must be a non-blank string'、'invalid fpOut: must not contain a NUL character'、'invalid fpOut: must be a file path'；Windows上路徑之任一段名稱不得以點或半形空白結尾，亦不得為不帶副檔名之保留名(如nul、con；nul.txt可用)，訊息'invalid fpOut: must not contain a name that is reserved on Windows or ends with a dot or space'
+(2)fpOut須為非空且非純空白字串、不含NUL，不得為既存資料夾或以'/'、''結尾，訊息'invalid fpOut: must be a non-empty string'、'invalid fpOut: must be a non-blank string'、'invalid fpOut: must not contain a NUL character'、'invalid fpOut: must be a file path'；Windows上路徑之任一段名稱不得以點或半形空白結尾，亦不得為不帶副檔名之保留名(如nul、con；nul.txt可用)，訊息'invalid fpOut: must not contain a name that is reserved on Windows or ends with a dot or space'；檔名不得含控制字元或&lt;&gt;:&quot;|?<em>，訊息'invalid fpOut: must not contain a name with control characters or &lt;&gt;:&quot;|?</em>'，上層資料夾名亦同，訊息'invalid fpOut: must not contain a parent folder name with control characters or &lt;&gt;:&quot;|?*'。相對路徑依呼叫當時之工作目錄解讀，呼叫後再改變工作目錄不影響
 (3)各mne之name須為非空字串(訊息'invalid mnes[i].name: must be a non-empty string')，且不得含雙引號、反斜線與控制字元(含換行)，否則會破壞ZONE列，訊息'invalid mnes[i].name: must be a single-line string without double quotes, backslashes or control characters'(Tecplot文字之跳脫規則無法於本機驗證，故拒收而不跳脫)
 (4)各mne之nodes與eles須為非空陣列，訊息'invalid mnes[i].nodes: must be a non-empty array'、'invalid mnes[i].eles: must be a non-empty array'(convertColumn對空陣列所回之空結果亦拒收，呼叫端須自行略過)
 (5)各node之x、y、z須為有效數字(數字或十進位數字字串，去頭尾空白後轉為數字再寫出，以雙精度浮點數表示，有效位數超過者寫出最接近之值；缺漏、null、NaN、Infinity、非數字字串、布林、物件等無效，缺漏不以0取代，null不得使欄位消失而錯位)，訊息'invalid mnes[i].nodes[j].x: must be a valid number'
@@ -2143,7 +2144,7 @@
 <br class="clear">
 
 <footer>
-    Documentation generated by <a href="https://github.com/jsdoc3/jsdoc">JSDoc 4.0.5</a> on Thu Dec 31 2026 19:29:25 GMT+0800 (台北標準時間) using the <a href="https://github.com/clenemt/docdash">docdash</a> theme.
+    Documentation generated by <a href="https://github.com/jsdoc3/jsdoc">JSDoc 4.0.5</a> on Sat Jan 02 2027 03:24:58 GMT+0800 (台北標準時間) using the <a href="https://github.com/clenemt/docdash">docdash</a> theme.
 </footer>
 
 <script>prettyPrint();</script>

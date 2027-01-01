@@ -8,8 +8,8 @@
 
 | 檔 | 內容 | 條號或節 |
 |---|---|---|
-| `rulebook.md`(本檔) | writeTecplot、readTecplot、convertColumn、convertLay、parseViewData、parseSliceData | R-WT-01~09、R-COL-01、R-LAY-01~03、〈盤查報告 w-mesh-tecplot 站〉 |
-| `rulebook_execExportPng.md` | execExportPng 之輸入檢測、時限、搬移、暫存檔、訊息與測試替身 | R-EXPNG-01~10 |
+| `rulebook.md`(本檔) | writeTecplot、readTecplot、convertColumn、convertLay、parseViewData、parseSliceData | R-WT-01~10、R-COL-01、R-LAY-01~03、〈盤查報告 w-mesh-tecplot 站〉 |
+| `rulebook_execExportPng.md` | execExportPng 之輸入檢測、時限、搬移、暫存檔、訊息與測試替身 | R-EXPNG-01~11 |
 
 ## writeTecplot、readTecplot、convertColumn、convertLay 之輸入檢測與寫出安全(第 916 項,2026-12-06)
 
@@ -50,23 +50,45 @@
 
 ### R-WT-05 fpOut
 
-- 規則:`chkPath(fpOut, 'fpOut', { nonBlank: true })`(非字串、空字串、純空白、含 NUL 皆無效,訊息為 wsemi 之 V19 原文);再拒收以 `/` 或 `\` 結尾者與既存資料夾(`invalid fpOut: must be a file path`)。受保護路徑全集(磁碟根、UNC 分享根、裝置路徑)屬 wsemi 內部判定,由 `fsBuildWriteStreamText` 與 `fsRenameFileSafe` 拒收(以 reject 字串回報),本套件不自寫。Windows 上路徑任一段名稱以點或半形空白結尾、或為不帶副檔名之保留名(`nul`、`con` 等)者見 R-WT-09。
+- 規則:`chkPath(fpOut, 'fpOut', { nonBlank: true })`(非字串、空字串、純空白、含 NUL 皆無效,訊息為 wsemi 之 V19 原文);再拒收以 `/` 或 `\` 結尾者與既存資料夾(`invalid fpOut: must be a file path`)。受保護路徑全集(磁碟根、UNC 分享根、裝置路徑)屬 wsemi 內部判定,由 `fsBuildWriteStreamText` 與 `fsRenameFileSafe` 拒收(以 reject 字串回報),本套件不自寫。Windows 上名稱不可用者見 R-WT-09,相對路徑見 R-WT-10。
 - 盤點:`rg -n "chkPath|fsIsFolder" src/WMeshTecplot.mjs`;站點 2。狀態:已套。
-- 測試:`test/write.test.mjs`〈fpOut〉5 案(7 種無效值、5 種資料夾與尾分隔形、檢測順序,及 R-WT-09 之 2 案)。
+- 測試:`test/write.test.mjs`〈fpOut〉7 案(7 種無效值、5 種資料夾與尾分隔形、檢測順序,及 R-WT-09 之 3 案、R-WT-10 之 1 案)。
 
 ### R-WT-09 輸出檔名不為 Windows 所接受者,先於任何副作用拒絕
 
-- 規則:wsemi `chkPath(絕對路徑, 'fpOut', { winName: true })`(1.9.129 起)回傳說明字串(`invalid fpOut: must not contain a name that is reserved on Windows or ends with a dot or space`)或空字串;`writeTecplot` 於 `fpOut` 檢測內(各 mne 之前、暫存檔之前)、`execExportPng` 於執行 Tecplot 之前、`convertLay` 於讀取來源 lay 之前呼叫(後者之參數名為 `fpOutLay`),非空即 `throw new Error`。既存之此類舊檔(舊版寫出)不得被刪除或改動。非 Windows 不拒任何名稱。
-- 判準須與實際取代輸出檔之 wsemi 寫檔函數相同,不得多拒寫得出之名稱(`nul.txt`、`con.dat`):`isFileName` 之 `win32Strict` 與 `fsChkFileTarget` 皆另拒此類,不可用;亦不自寫名稱清單。原以替代 `fs` 呼叫 `fsRenameFileCore` 取得該判定之 `src/chkOutName.mjs`,於 wsemi 公開 `winName` 後移除(504 種路徑比對:只有 `\\.\` 裝置路徑之訊息不同,該類原即於寫入時被拒)。
+- 規則:wsemi `chkPath(絕對路徑, 'fpOut', { winName: true })`(1.9.129 起;1.9.134 起含第二、三類)回傳說明字串或空字串。拒收三類:①任一段名稱以點或半形空白結尾、或為不帶副檔名之保留名(`nul`、`con` 等),`invalid fpOut: must not contain a name that is reserved on Windows or ends with a dot or space` ②檔名含控制字元或 `<>:"|?*`,`invalid fpOut: must not contain a name with control characters or <>:"|?*` ③上層資料夾名含同類字元,`invalid fpOut: must not contain a parent folder name with control characters or <>:"|?*`。`writeTecplot` 於 `fpOut` 檢測內(各 mne 之前、暫存檔之前)、`execExportPng` 於執行 Tecplot 之前、`convertLay` 於讀取來源 lay 之前呼叫(後者之參數名為 `fpOutLay`),非空即 `throw new Error`。既存之此類舊檔(舊版寫出)不得被刪除或改動。非 Windows 不拒任何名稱。
+- 判準須與實際取代輸出檔之 wsemi 寫檔函數相同,不得多拒寫得出之名稱(`nul.txt`、`con.dat`):`isFileName` 之 `win32Strict` 與未給 `atomic` 之 `fsChkFileTarget` 皆另拒此類,不可用;亦不自寫名稱清單。給 `atomic: true` 之 `fsChkFileTarget` 則放行 `nul.txt`(wsemi 1.9.136 實測),但另於入口拒收唯讀、上層資料夾不存在、檔名過長之目標;`writeTecplot` 現於寫暫存檔時或取代時才回報此三種,是否改用待裁示(state.md〈四〉)。孤立代理碼元不在 `winName` 之內,於寫檔時由 wsemi 拒收。原以替代 `fs` 呼叫 `fsRenameFileCore` 取得該判定之 `src/chkOutName.mjs`,於 wsemi 公開 `winName` 後移除(504 種路徑比對:只有 `\\.\` 裝置路徑之訊息不同,該類原即於寫入時被拒)。
 - 盤點:`rg -n "winName: true" src` 應 3 處(`WMeshTecplot.mjs`、`execExportPng.mjs`、`convertLay.mjs` 各 1),已套 3/3。
-- 測試:`test/write.test.mjs`〈fpOut〉之「on Windows, a name in the path …」(6 種名稱、舊檔不變、未開任何串流、先於各 mne)與「a name is rejected only when the file functions of wsemi reject it …」(11 種名稱與 `fsWriteText` 逐一對照);`test/api-execExportPng.test.mjs` 之「Windows上fpOut之任一層名稱…」(Tecplot 未執行、舊檔不動)與「保留名帶副檔名(nul.png)…」;`test/unit-convertLay.test.mjs` 之「fpOutLay」(4 種名稱,先於讀取來源 lay)。
+- 測試:`test/write.test.mjs`〈fpOut〉之「on Windows, a name in the path that ends with a dot …」(6 種名稱、舊檔不變、未開任何串流、先於各 mne)、「on Windows, a name in the path with a control character …」(9 種字元 × 檔名與上層資料夾名,同前之斷言)與「a name is rejected only when the file functions of wsemi reject it …」(11 種名稱與 `fsWriteText` 逐一對照);`test/api-execExportPng.test.mjs` 之「Windows上fpOut之任一層名稱…」(三類;Tecplot 未執行、舊檔不動)與「保留名帶副檔名(nul.png)…」;`test/unit-convertLay.test.mjs` 之「fpOutLay」(三類,先於讀取來源 lay)。
+
+### R-WT-10 相對路徑依呼叫當時之工作目錄解讀(晚於 1.0.110 記為規則)
+
+- 規則:對外入口所收之每一個路徑,於檢測之後、第一次 `await` 之前定為絕對路徑,其後(暫存檔、取代、子行程、回報之前的讀檔)只用該值;呼叫後改變工作目錄不得使讀、寫、執行落在別的資料夾。全同步而無等待之函數可直接用原字串。先檢測再轉(空字串與純空白不得先變成工作目錄);訊息只帶參數名,或維持使用端所給之字串(`can not move exported png to fpOut[…]`)。
+- 轉法:`fpOut`、`fpLay` 用 `path.resolve`,`opt.fpExe` 用 wsemi `fsGetAbsPath`。兩者對相對路徑之結果在 Windows 相同;已為絕對路徑者,前者會改寫分隔字元並依字面消去 `..`,後者原樣。`fpOut`、`fpLay` 維持 `path.resolve`:名稱檢測、暫存檔與取代須用同一解析後路徑(R-WT-06),且交給 Tecplot 之 lay 路徑寫法不變。
+- 站點全集(入口 × 路徑,共 9 列:已套 5、刻意不套 2、不適用 2):
+
+  | 入口 | 參數 | 定案處 | 判定 |
+  |---|---|---|---|
+  | `writeTecplot` | `fpOut` | `fpAbs`,第一次 `await` 之前;暫存檔取其資料夾 | 已套 |
+  | `execExportPng` | `fpLay` | `path.resolve`,同步段;以絕對路徑交給 Tecplot | 已套 |
+  | `execExportPng` | `fpOut` | `fpOutAbs`,同步段;暫存複本取其資料夾 | 已套 |
+  | `execExportPng` | `opt.fpExe` | `fsGetAbsPath`,同步段(R-EXPNG-11) | 已套 |
+  | `execExportPng` | 工作目錄(暫存巨集、暫存 png、`batch.log`、子行程) | `fdWork`,同步段;子行程於同一輪啟動,承接當時之工作目錄 | 已套 |
+  | `convertLay` | `fpInLay`、`fpOutLay` | 全同步,無等待 | 刻意不套 |
+  | `parseViewData`、`parseSliceData` | `fpLay` | 全同步,無等待 | 刻意不套 |
+  | `convertLay` | 內建範本 | 依模組位置(`import.meta.url`),與工作目錄無關 | 不適用 |
+  | `readTecplot` | `fpDat`、`fpOut` | 未實作,一律 reject | 不適用 |
+
+- 盤點:`rg -n "path\.resolve\(|fsGetAbsPath\(|process\.cwd\(" src`(`path.resolve(` 5 處:`WMeshTecplot.mjs` 1、`convertLay.mjs` 1、`execExportPng.mjs` 3;`fsGetAbsPath(` 1 處;`process.cwd(` 1 處),判準:`WMeshTecplot.mjs`、`execExportPng.mjs` 內者皆位於該函數第一個 `await` 之前;`rg -n "await " src/convertLay.mjs src/parseViewData.mjs src/parseSliceData.mjs` 須 0 筆,有者即須改為已套。
+- 狀態:已套。
+- 測試(皆以子行程於甲夾呼叫後立即改到放有同名檔之乙夾,`test/tools/runAfterChdir.mjs`;斷言結果在甲夾、乙夾逐位不變,並附絕對路徑之對照):`test/write.test.mjs`「a relative fpOut refers to the working directory at the time of the call …」;`test/api-execExportPng.test.mjs`「fpLay、fpOut與opt.fpExe皆為相對路徑時, 呼叫後立即改變工作目錄…」。
 
 ### R-WT-06 整檔取代:暫存檔 → 關閉 → 改名;失敗不截斷既有檔、不留半檔、串流必結束
 
 - 規則:寫入與輸出檔同資料夾(同磁碟)之暫存檔,檔名由 wsemi `genTmpFilePath('tmp', { fd, prefix: '<輸出檔名>.' })` 產生(前綴超過 150 個 UTF-8 位元組即截短,故輸出檔名達 255 字元亦寫得出;2026-12-24 前為「輸出檔名＋隨機碼」相接,219 字元起即開檔失敗;輸出檔名含 wsemi 不收為前綴之字元〔如 DEL〕者省略前綴,只影響暫存檔之名稱,照常寫出),`bdw.end()` 之 Promise 與 `pm` 皆等完成(串流已 close)後才 `fsRenameFileSafe(tmp, 目標, { overwrite: true })`;寫入或改名失敗即 `fsDeleteFileSafe(tmp)` 後重拋(寫入失敗拋 `pm` 之 reject 值,改名失敗拋其 `error`;wsemi 1.9.128 起兩者除引數無效外皆為 Error,系統錯誤與狀態不合者帶 `code`,訊息不變,不帶輸入值),目標維持原狀。寫入階段(表頭與各 ZONE 之 `bdw.write`)以 try/catch 包住:同步例外(如串流已銷毀、存取子拋錯)亦先 `bdw.end()`、等 `pm` 與 `pmEnd`、刪暫存檔,再重拋;同步例外與 `pm` 之 reject 並存時優先拋同步例外。**是否失敗以旗標 `bErr` 記錄,不以錯誤值判定**:拋出或拒絕之值可為 `null`、`undefined`、`0`、`''`(如輸入之存取器所拋),以值判斷會把寫了一半之檔當成完成而取代既有檔;該值原樣 reject。暫存與取代用**同一解析後路徑**(`..`)。目標為連結(符號連結、junction)或資料夾時無法取代,於全部檢測之後、開暫存檔之前以 `fsGetEntryKind` 判定而拒收(晚於 1.0.108;連結 `EINVAL`、資料夾 `EISDIR`,訊息同 `fsRenameFileSafe` 所報之 `invalid fpNew: must be a file or not exist`);其後才變成連結或資料夾者,仍由 `fsRenameFileSafe` 拒收。`fsRenameFileSafe` 對引數無效(檔名含孤立之代理字元、Windows 上含冒號)回說明字串,一律包成 `Error` 才拋出(晚於 1.0.108)。多個 mne 寫入同一檔之各個 ZONE,故只有一個暫存檔。成功值為 `undefined`(同舊版)。
 - 分段與等候(晚於 1.0.108;同族 w-mesh-vtk 之 `writeVtk`):各行由產生器 `genLines` 逐列產生,每滿 `CHUNK`(1024×1024 個字元,含換行)併為一段,經 `put` 寫入:先 `await bdw.drain()` 等前一段寫出、再 `await nextTurn()`(`setImmediate`)讓出事件圈,才 `bdw.write`,待寫之內容即不隨輸出檔之大小增加(晚於 1.0.109;原為寫入後遇 `false` 才等候)。等候置於寫入之前:組成下一段與寫出前一段可重疊,磁碟較慢時耗時不為兩者相加(10 萬節點,每段延後 20、60 毫秒為改前之 0.86、0.93 倍;不延後 1.03 倍)。`nextTurn` 不可刪:①串流未要求等候時 `drain()` 立即落定而不讓出;②串流失敗時 `drain()` 之落定早於 `pm` 之拒絕,讓出後才看得到 `bFail`。`put` 回串流是否尚未失敗,已失敗即離開迴圈,不再組成其餘文字(錯誤由 `await pm` 取得)。等候期間讓出事件圈,故於第一次等候之前(與呼叫同一輪)以 `copyMne` 把全部數值複製成 `Float64Array`,寫出時只讀副本:呼叫後改動輸入不影響輸出,亦不會把未經檢測之值寫入檔案。
 - 殘餘:暫存檔刪除失敗(占用)時殘留不另報;同一目標之並行寫入未處理(後完成者取代先完成者,與舊版「互相截斷」相比無半檔);數值之副本每節點 40 位元組、每元素 64 位元組,於寫出期間佔用。
-- 盤點:分段與等候 `rg -n "bdw\.(write|drain)\(|copyMne\(|genLines\(" src/WMeshTecplot.mjs`,`bdw.write(`、`bdw.drain(` 各 1 處,皆於 `put` 內;`rg -n "await put\(" src` 2 處(滿一段者 1,回 `false` 即離開;其餘 1)。連結與資料夾 `rg -n "fsGetEntryKind\(" src` 1 處,位於 `genTmpFilePath(` 之前。拋出 wsemi 回傳之 `error` 者 `rg -n "r\.error" src`:`WMeshTecplot.mjs`、`convertLay.mjs` 各 1 處拋出,皆先判 `instanceof Error`。`rg -n "fpTmp|fsRenameFileSafe|fsDeleteFileSafe|await pm" src/WMeshTecplot.mjs`;失敗之判定:`rg -n "bErr|catch \(" src/WMeshTecplot.mjs`,`catch` 2 處皆設 `bErr`。`src/` 其餘 `catch` 4 處(皆於 `execExportPng.mjs`)不以錯誤值判定成敗:3 處回固定值,1 處(`runTecplot`)以 `onTrace` 之旗標判定後重拋(`rg -n "catch \(" src` 共 6 處)。
+- 盤點:分段與等候 `rg -n "bdw\.(write|drain)\(|copyMne\(|genLines\(" src/WMeshTecplot.mjs`,`bdw.write(`、`bdw.drain(` 各 1 處,皆於 `put` 內;`rg -n "await put\(" src` 2 處(滿一段者 1,回 `false` 即離開;其餘 1)。連結與資料夾 `rg -n "fsGetEntryKind\(" src` 1 處,位於 `genTmpFilePath(` 之前。拋出 wsemi 回傳之 `error` 者 `rg -n "r\.error" src`:`WMeshTecplot.mjs`、`convertLay.mjs` 各 1 處拋出,皆先判 `instanceof Error`。`rg -n "fpTmp|fsRenameFileSafe|fsDeleteFileSafe|await pm" src/WMeshTecplot.mjs`;失敗之判定:`rg -n "bErr|catch \(" src/WMeshTecplot.mjs`,`catch` 2 處皆設 `bErr`。`src/` 其餘 `catch` 3 處(皆於 `execExportPng.mjs`)不以錯誤值判定成敗:2 處回固定值,1 處(`runTecplot`)以 `onTrace` 之旗標判定後重拋(`rg -n "catch \(" src` 共 5 處)。
 - 站點全集:暫存路徑 1、串流建立 1、等待 `pm`/`pmEnd` 2、失敗刪除 2、改名 1——已套。
 - 狀態:已套。
 - 測試(分段與等候):`test/write.test.mjs`〈the text is written in pieces of about 1 MB …〉9 案(小網格一次寫完;恰滿 1 MB 之行為段界、恰 2 MB 為兩段;多個網格共用分段且次序不變;以寫入極慢之替身證明待寫量約為一段而非整份輸出;前一段寫完之前下一段已組成、寫完之後才交給串流;串流從未要求等候時每段之前仍讓出事件圈;第 1、2 次寫入失敗與開檔失敗後至多再組成一段;寫出期間改動輸入不影響內容;上層不存在且多段時以 `ENOENT` reject 而無未處理之拒絕)。
@@ -95,7 +117,7 @@
 - 規則:slice 型逐行處理範本用 `split(c, '\n')`(wsemi),**不用 `sep`**(`sep` 會 trim 各行並剔除空行,輸出失去縮排、空行且 CRLF 變 LF,與 `:64` 註解「保留範本縮排與換行」相反);以 `/=[^\r\n]*/` 只換等號後之值,`join('\n')` 原樣接回。mesh、hole 型不經此段,本就逐位保留。`parseSliceData`、`parseViewData` 解析**來源 lay** 仍用 `sep`(逐行 trim 供鍵值比對,不寫出)。
 - 盤點:`rg -n "sep\(|split\(" src/convertLay.mjs src/parseSliceData.mjs src/parseViewData.mjs`;`convertLay.mjs` 內 `sep` 0 處、`split` 1 處。
 - 未驗證:Tecplot 是否接受舊版失去縮排之 slice lay(盤查 U3,本機無 Tecplot);新版輸出之版面與範本一致。
-- 替換一律以**函數**給值(`replaceAll(k, () => v)`、`replace(re, () => …)`),值內之 `$&`、`$$` 等照原樣寫出(MT5,2026-12-24)。四參數之檢測見 R-LAY-02。
+- 替換不得使值內之 `$&`、`$$` 等被當成替換樣式:佔位符用 wsemi `replace(c, 佔位符, 值)`(逐字、全部取代),切片數值以**函數**給值(`replace(re, () => …)`)。盤點:`rg -n "replaceAll\(|replace\(" src/convertLay.mjs` 應 2 處(各 1),`replaceAll(` 0 處。四參數之檢測見 R-LAY-02。
 - 狀態:已套。
 - 測試:`test/unit-convertLay.test.mjs`(輸出等於來源 lay〔範本填入 19 鍵與 fn、改切片數值〕逐位相同、改動行保留縮排與 CRLF、來源無切片區段時範本預設原樣並提醒、mesh/hole 逐位、`fnInDat` 含替換樣式者逐字寫出〔三種 type〕)。
 
